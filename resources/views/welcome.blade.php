@@ -1,10 +1,17 @@
+@php
+    $welcomeTitle = config('seo.title', config('app.name', 'DistoQA'));
+    $welcomeDescription = config(
+        'seo.description',
+        'DistoQA membantu tim membuat, mengelola, dan melacak quality assurance dengan lebih cepat dan akurat.'
+    );
+@endphp
+
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-
-        <title>Laravel</title>
+        <x-seo-meta :title="$welcomeTitle" :description="$welcomeDescription" :url="url()->current()" />
 
         <!-- Fonts -->
         <link rel="preconnect" href="https://fonts.bunny.net">
