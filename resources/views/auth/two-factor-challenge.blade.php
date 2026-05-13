@@ -29,6 +29,13 @@
                 </div>
 
                 <div class="flex items-center justify-end mt-4">
+                    <a
+                        href="{{ route('login') }}"
+                        class="text-sm text-indigo-600 hover:text-indigo-800 underline"
+                    >
+                        Daftar TFA
+                    </a>
+
                     <button type="button" class="text-sm text-gray-600 hover:text-gray-900 underline cursor-pointer"
                                     x-show="! recovery"
                                     x-on:click="

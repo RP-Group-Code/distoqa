@@ -26,6 +26,15 @@
             </p>
         </div>
 
+        <div class="mt-4">
+            <a
+                href="{{ route('twofactor.setup') }}"
+                class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-100"
+            >
+                {{ __('Scan Two Factor') }}
+            </a>
+        </div>
+
         @if ($this->enabled)
             @if ($showingQrCode)
                 <div class="mt-4 max-w-xl text-sm text-gray-600">

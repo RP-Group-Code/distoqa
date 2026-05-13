@@ -44,6 +44,8 @@
 @endphp
 
 <title>{{ $pageTitle }}</title>
+<link rel="icon" type="image/png" href="{{ asset('images/logo-distoqa.png') }}">
+<link rel="apple-touch-icon" href="{{ asset('images/logo-distoqa.png') }}">
 <meta name="description" content="{{ $metaDescription }}">
 <meta name="keywords" content="{{ $metaKeywords }}">
 <meta name="author" content="{{ $author }}">

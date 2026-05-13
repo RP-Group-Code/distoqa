@@ -32,30 +32,76 @@
 
         <!-- Styles -->
         @livewireStyles
+        @stack('styles')
     </head>
     <body class="font-sans antialiased">
         <x-banner />
 
-        <div class="min-h-screen bg-gray-100">
+        <div
+            class="min-h-screen bg-gray-100"
+            x-data="{
+                sidebarOpen: false,
+                sidebarDesktopOpen: true,
+                init() {
+                    this.sidebarDesktopOpen = localStorage.getItem('sidebarDesktopOpen') !== 'false';
+                },
+                toggleSidebar() {
+                    if (window.innerWidth >= 1024) {
+                        this.sidebarDesktopOpen = !this.sidebarDesktopOpen;
+                        localStorage.setItem('sidebarDesktopOpen', this.sidebarDesktopOpen ? 'true' : 'false');
+                        return;
+                    }
+
+                    this.sidebarOpen = !this.sidebarOpen;
+                },
+                closeSidebarMobile() {
+                    if (window.innerWidth < 1024) {
+                        this.sidebarOpen = false;
+                    }
+                }
+            }"
+            @resize.window="if (window.innerWidth >= 1024) sidebarOpen = false"
+        >
             @livewire('navigation-menu')
 
-            <!-- Page Heading -->
-            @if (isset($header))
-                <header class="bg-white shadow">
-                    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-                        {{ $header }}
+            <div class="transition-all duration-200" :class="sidebarDesktopOpen ? 'lg:pl-72' : 'lg:pl-0'">
+                <header class="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
+                    <div class="mx-auto flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+                        <div class="flex items-center gap-3">
+                            <button
+                                type="button"
+                                class="inline-flex items-center justify-center rounded-md border border-gray-200 p-2 text-gray-600 hover:bg-gray-50"
+                                @click="toggleSidebar()"
+                            >
+                                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                                </svg>
+                            </button>
+
+                            <p class="text-sm font-semibold text-gray-700">{{ config('app.name', 'DistoQA') }}</p>
+                        </div>
                     </div>
                 </header>
-            @endif
 
-            <!-- Page Content -->
-            <main>
-                {{ $slot }}
-            </main>
+                <!-- Page Heading -->
+                @if (isset($header))
+                    <header class="border-b border-gray-200 bg-white">
+                        <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+                            {{ $header }}
+                        </div>
+                    </header>
+                @endif
+
+                <!-- Page Content -->
+                <main>
+                    {{ $slot }}
+                </main>
+            </div>
         </div>
 
         @stack('modals')
 
+        @stack('scripts')
         @livewireScripts
     </body>
 </html>
