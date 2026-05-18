@@ -76,7 +76,7 @@
     <div>
         <x-label for="delivery_head_id" value="Delivery Order (DO)" />
         <select id="delivery_head_id" name="delivery_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih Delivery Order" required>
-            <option value="">- Pilih Delivery Order -</option>
+            <option value="">- Pilih Delivery Orders -</option>
             @foreach ($deliveries as $delivery)
                 <option value="{{ $delivery->id }}" @selected(old('delivery_head_id', $warehouseLoad->delivery_head_id ?? '') == $delivery->id)>
                     {{ $delivery->doc_no }}{{ $delivery->sales_order_doc_no ? ' | SO: '.$delivery->sales_order_doc_no : '' }}
