@@ -3,64 +3,75 @@
 namespace App\Http\Controllers;
 
 use App\Models\Warehouse;
-use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class WarehouseController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): View
     {
-        //
+        $warehouses = Warehouse::query()
+            ->leftJoin('cabang', 'cabang.id', '=', 'gudang.cabang_id')
+            ->select('gudang.*', 'cabang.nama as cabang_nama')
+            ->orderByDesc('gudang.id')
+            ->get();
+
+        return view('warehouses.index', compact('warehouses'));
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function create(): View
     {
-        //
+        $branches = DB::table('cabang')->orderBy('nama')->get();
+
+        return view('warehouses.create', compact('branches'));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
-        //
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:100', Rule::unique('gudang', 'kode')],
+            'nama' => ['required', 'string', 'max:255'],
+            'cabang_id' => ['nullable', 'exists:cabang,id'],
+        ]);
+
+        Warehouse::create($validated);
+
+        return redirect()->route('warehouses.index')->with('success', 'Gudang berhasil ditambahkan.');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(Warehouse $warehouse)
+    public function edit(Warehouse $warehouse): View
     {
-        //
+        $branches = DB::table('cabang')->orderBy('nama')->get();
+
+        return view('warehouses.edit', compact('warehouse', 'branches'));
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Warehouse $warehouse)
+    public function update(Request $request, Warehouse $warehouse): RedirectResponse
     {
-        //
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:100', Rule::unique('gudang', 'kode')->ignore($warehouse->id)],
+            'nama' => ['required', 'string', 'max:255'],
+            'cabang_id' => ['nullable', 'exists:cabang,id'],
+        ]);
+
+        $warehouse->update($validated);
+
+        return redirect()->route('warehouses.index')->with('success', 'Gudang berhasil diubah.');
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Warehouse $warehouse)
+    public function destroy(Warehouse $warehouse): RedirectResponse
     {
-        //
-    }
+        try {
+            $warehouse->delete();
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Warehouse $warehouse)
-    {
-        //
+            return redirect()->route('warehouses.index')->with('success', 'Gudang berhasil dihapus.');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return redirect()->route('warehouses.index')->with('error', 'Gudang tidak bisa dihapus karena masih dipakai data lain.');
+        }
     }
 }

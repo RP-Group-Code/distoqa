@@ -45,17 +45,45 @@ class JetstreamServiceProvider extends ServiceProvider
     {
         Jetstream::defaultApiTokenPermissions(['read']);
 
-        Jetstream::role('admin', 'Administrator', [
+        Jetstream::role('power_admin', 'Power Admin', [
             'create',
             'read',
             'update',
             'delete',
-        ])->description('Administrator users can perform any action.');
+        ])->description('Power Admin users can perform any action and manage all teams.');
 
-        Jetstream::role('editor', 'Editor', [
+        Jetstream::role('finance', 'Finance', [
+            'read',
+            'update',
+        ])->description('Finance users can read and update finance-related data.');
+
+        Jetstream::role('operations', 'Operations', [
             'read',
             'create',
             'update',
-        ])->description('Editor users have the ability to read, create, and update.');
+        ])->description('Operations users can manage daily operational records.');
+
+        Jetstream::role('warehouse', 'Warehouse', [
+            'read',
+            'create',
+            'update',
+        ])->description('Warehouse users can manage stock and warehouse operations.');
+
+        Jetstream::role('admin', 'Admin', [
+            'read',
+            'create',
+            'update',
+            'delete',
+        ])->description('Admin users can manage most application resources.');
+
+        Jetstream::role('salesman', 'Salesman', [
+            'read',
+            'create',
+            'update',
+        ])->description('Salesman users can manage sales-related data.');
+
+        Jetstream::role('user', 'User', [
+            'read',
+        ])->description('User role has read-only access.');
     }
 }

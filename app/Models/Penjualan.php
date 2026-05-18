@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Penjualan extends Model
+{
+    use SoftDeletes;
+
+    protected $table = 'penjualan_head';
+
+    protected $fillable = [
+        'customer_id',
+        'sales_order_head_id',
+        'doc_no',
+        'status',
+    ];
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    public function salesOrder(): BelongsTo
+    {
+        return $this->belongsTo(SalesOrder::class, 'sales_order_head_id');
+    }
+
+    public function details(): HasMany
+    {
+        return $this->hasMany(PenjualanDetail::class, 'penjualan_head_id');
+    }
+}

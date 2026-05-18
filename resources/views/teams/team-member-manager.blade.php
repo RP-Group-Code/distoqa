@@ -1,5 +1,14 @@
 <div>
     @if (Gate::check('addTeamMember', $team))
+        @php
+            $existingMemberIds = $team->users->pluck('id')->push($team->owner->id)->unique()->values();
+            $availableUsers = \App\Models\User::query()
+                ->whereNotIn('id', $existingMemberIds)
+                ->with('appRole:id,name')
+                ->orderBy('name')
+                ->get(['id', 'name', 'username', 'email', 'role_id']);
+        @endphp
+
         <x-section-border />
 
         <!-- Add Team Member -->
@@ -10,20 +19,34 @@
                 </x-slot>
 
                 <x-slot name="description">
-                    {{ __('Add a new team member to your team, allowing them to collaborate with you.') }}
+                    {{ __('Pilih user yang tersedia untuk ditambahkan ke team ini.') }}
                 </x-slot>
 
                 <x-slot name="form">
                     <div class="col-span-6">
                         <div class="max-w-xl text-sm text-gray-600">
-                            {{ __('Please provide the email address of the person you would like to add to this team.') }}
+                            {{ __('Pemilihan anggota menggunakan dropdown user yang belum menjadi anggota team ini.') }}
                         </div>
                     </div>
 
-                    <!-- Member Email -->
+                    <!-- Member User -->
                     <div class="col-span-6 sm:col-span-4">
-                        <x-label for="email" value="{{ __('Email') }}" />
-                        <x-input id="email" type="email" class="mt-1 block w-full" wire:model="addTeamMemberForm.email" />
+                        <x-label for="email" value="{{ __('User') }}" />
+                        <select
+                            id="email"
+                            wire:model="addTeamMemberForm.email"
+                            class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                            <option value="">{{ __('Pilih User') }}</option>
+                            @foreach ($availableUsers as $availableUser)
+                                <option value="{{ $availableUser->email }}">
+                                    {{ $availableUser->name }}
+                                    @if (!empty($availableUser->username))
+                                        ({{ $availableUser->username }})
+                                    @endif
+                                    - {{ $availableUser->appRole?->name ?? 'User' }}
+                                </option>
+                            @endforeach
+                        </select>
                         <x-input-error for="email" class="mt-2" />
                     </div>
 

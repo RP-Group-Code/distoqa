@@ -3,64 +3,64 @@
 namespace App\Http\Controllers;
 
 use App\Models\Unit;
-use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class UnitController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): View
     {
-        //
+        $units = Unit::query()->latest()->get();
+
+        return view('units.index', compact('units'));
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function create(): View
     {
-        //
+        return view('units.create');
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
-        //
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:100', Rule::unique('satuan', 'kode')],
+            'nama' => ['required', 'string', 'max:255'],
+        ]);
+
+        Unit::create($validated);
+
+        return redirect()->route('units.index')->with('success', 'Satuan barang berhasil ditambahkan.');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(Unit $unit)
+    public function edit(Unit $satuan_barang): View
     {
-        //
+        return view('units.edit', ['unit' => $satuan_barang]);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Unit $unit)
+    public function update(Request $request, Unit $satuan_barang): RedirectResponse
     {
-        //
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:100', Rule::unique('satuan', 'kode')->ignore($satuan_barang->id)],
+            'nama' => ['required', 'string', 'max:255'],
+        ]);
+
+        $satuan_barang->update($validated);
+
+        return redirect()->route('units.index')->with('success', 'Satuan barang berhasil diubah.');
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Unit $unit)
+    public function destroy(Unit $satuan_barang): RedirectResponse
     {
-        //
-    }
+        try {
+            $satuan_barang->delete();
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Unit $unit)
-    {
-        //
+            return redirect()->route('units.index')->with('success', 'Satuan barang berhasil dihapus.');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return redirect()->route('units.index')->with('error', 'Satuan barang tidak bisa dihapus karena masih dipakai data lain.');
+        }
     }
 }

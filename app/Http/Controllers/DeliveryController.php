@@ -3,64 +3,195 @@
 namespace App\Http\Controllers;
 
 use App\Models\Delivery;
-use App\Http\Controllers\Controller;
+use App\Models\SalesOrder;
+use App\Support\DocumentNumberGenerator;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class DeliveryController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): View
     {
-        //
+        $deliveries = Delivery::query()
+            ->with(['salesOrder.customer'])
+            ->withCount('details')
+            ->latest()
+            ->get();
+
+        return view('deliveries.index', compact('deliveries'));
+    }
+
+    public function create(): View
+    {
+        return view('deliveries.create', array_merge(
+            ['docNo' => $this->generateDocNo()],
+            $this->formOptions()
+        ));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateDelivery($request);
+
+        DB::transaction(function () use ($validated): void {
+            $delivery = Delivery::create([
+                'sales_order_head_id' => $validated['sales_order_head_id'],
+                'doc_no' => $this->generateDocNo(),
+                'status' => $validated['status'],
+            ]);
+
+            $details = collect($validated['details'])->map(function (array $detail): array {
+                return [
+                    'barang_id' => $detail['barang_id'],
+                    'qty' => $detail['qty'],
+                ];
+            })->all();
+
+            $delivery->details()->createMany($details);
+        });
+
+        return redirect()
+            ->route('deliveries.index')
+            ->with('success', 'Delivery Order berhasil ditambahkan.');
+    }
+
+    public function edit(Delivery $delivery): View
+    {
+        return view('deliveries.edit', array_merge(
+            [
+                'delivery' => $delivery->load(['details.item']),
+                'docNo' => $delivery->doc_no,
+            ],
+            $this->formOptions()
+        ));
+    }
+
+    public function update(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $validated = $this->validateDelivery($request);
+
+        DB::transaction(function () use ($delivery, $validated): void {
+            $delivery->update([
+                'sales_order_head_id' => $validated['sales_order_head_id'],
+                'status' => $validated['status'],
+            ]);
+
+            $delivery->details()->delete();
+
+            $details = collect($validated['details'])->map(function (array $detail): array {
+                return [
+                    'barang_id' => $detail['barang_id'],
+                    'qty' => $detail['qty'],
+                ];
+            })->all();
+
+            $delivery->details()->createMany($details);
+        });
+
+        return redirect()
+            ->route('deliveries.index')
+            ->with('success', 'Delivery Order berhasil diubah.');
+    }
+
+    public function destroy(Delivery $delivery): RedirectResponse
+    {
+        try {
+            $delivery->delete();
+
+            return redirect()
+                ->route('deliveries.index')
+                ->with('success', 'Delivery Order berhasil dihapus.');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return redirect()
+                ->route('deliveries.index')
+                ->with('error', 'Delivery Order tidak bisa dihapus karena masih dipakai data lain.');
+        }
+    }
+
+    protected function validateDelivery(Request $request): array
+    {
+        $validated = $request->validate([
+            'sales_order_head_id' => ['required', 'exists:sales_order_head,id'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'delivered'])],
+            'details' => ['required', 'array', 'min:1'],
+            'details.*.barang_id' => ['required', 'exists:barang,id'],
+            'details.*.qty' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        $validated['details'] = $this->normalizeDetailsFromSalesOrder(
+            (int) $validated['sales_order_head_id'],
+            $validated['details']
+        );
+
+        if (empty($validated['details'])) {
+            throw ValidationException::withMessages([
+                'sales_order_head_id' => ['Sales Order tidak memiliki detail barang untuk Delivery Order.'],
+            ]);
+        }
+
+        return $validated;
+    }
+
+    protected function formOptions(): array
+    {
+        $salesOrders = SalesOrder::query()
+            ->with([
+                'customer:id,nama',
+                'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
+            ])
+            ->orderByDesc('id')
+            ->get(['id', 'customer_id', 'doc_no', 'status']);
+
+        return [
+            'salesOrders' => $salesOrders,
+        ];
+    }
+
+    private function generateDocNo(): string
+    {
+        return DocumentNumberGenerator::next('delivery_head', 'DO', 'J');
     }
 
     /**
-     * Show the form for creating a new resource.
+     * @param array<int, array{barang_id:mixed, qty:mixed}> $details
+     * @return array<int, array{barang_id:int, qty:float}>
      */
-    public function create()
+    private function normalizeDetailsFromSalesOrder(int $salesOrderId, array $details): array
     {
-        //
-    }
+        $soDetails = DB::table('sales_order_detail')
+            ->where('sales_order_head_id', $salesOrderId)
+            ->select('barang_id', DB::raw('SUM(qty) as qty_so'))
+            ->groupBy('barang_id')
+            ->get();
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
-    {
-        //
-    }
+        $allowedBarangIds = $soDetails
+            ->pluck('barang_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(Delivery $delivery)
-    {
-        //
-    }
+        $qtyByBarang = collect($details)
+            ->mapWithKeys(function (array $detail): array {
+                $barangId = (int) ($detail['barang_id'] ?? 0);
+                $qty = (float) ($detail['qty'] ?? 0);
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Delivery $delivery)
-    {
-        //
-    }
+                return [$barangId => $qty];
+            })
+            ->all();
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Delivery $delivery)
-    {
-        //
-    }
+        $normalized = [];
+        foreach ($allowedBarangIds as $barangId) {
+            $normalized[] = [
+                'barang_id' => $barangId,
+                'qty' => (float) ($qtyByBarang[$barangId] ?? 0),
+            ];
+        }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Delivery $delivery)
-    {
-        //
+        return $normalized;
     }
 }

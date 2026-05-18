@@ -5,3 +5,11 @@
 [x-cloak] {
     display: none;
 }
+
+.ts-wrapper {
+    width: 100%;
+}
+
+.ts-dropdown {
+    z-index: 80;
+}

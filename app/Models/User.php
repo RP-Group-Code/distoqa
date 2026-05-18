@@ -5,12 +5,14 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Jetstream\HasProfilePhoto;
 use Laravel\Jetstream\HasTeams;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Models\Role;
 
 class User extends Authenticatable
 {
@@ -24,6 +26,16 @@ class User extends Authenticatable
     use Notifiable;
     use TwoFactorAuthenticatable;
 
+    public const APP_ROLES = [
+        'Power Admin',
+        'Finance',
+        'Operations',
+        'Warehouse',
+        'Admin',
+        'Salesman',
+        'User',
+    ];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -33,6 +45,7 @@ class User extends Authenticatable
         'name',
         'username',
         'email',
+        'role_id',
         'password',
     ];
 
@@ -67,6 +80,27 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'role_id' => 'integer',
         ];
+    }
+
+    public function appRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'role_id');
+    }
+
+    public function isPowerAdmin(): bool
+    {
+        if (empty($this->role_id)) {
+            return false;
+        }
+
+        $roleName = strtolower(trim((string) $this->appRole?->name));
+
+        if ($roleName === '') {
+            $roleName = strtolower(trim((string) Role::query()->whereKey($this->role_id)->value('name')));
+        }
+
+        return in_array($roleName, ['power admin', 'power_admin'], true);
     }
 }

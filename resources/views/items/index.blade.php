@@ -95,7 +95,6 @@
 
 @push('scripts')
     <script src="https://cdn.datatables.net/2.0.8/js/dataTables.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             if (window.DataTable && !DataTable.isDataTable('#itemsTable')) {
@@ -116,7 +115,7 @@
                             previous: 'Sebelumnya'
                         }
                     }
-                });
+        });
             }
 
             @if (session('success'))
@@ -128,25 +127,6 @@
                     showConfirmButton: false
                 });
             @endif
-
-            document.querySelectorAll('.js-delete-form').forEach((form) => {
-                form.addEventListener('submit', function (e) {
-                    e.preventDefault();
-
-                    Swal.fire({
-                        title: 'Hapus data barang?',
-                        text: 'Data yang dihapus tidak bisa dikembalikan.',
-                        icon: 'warning',
-                        showCancelButton: true,
-                        confirmButtonText: 'Ya, hapus',
-                        cancelButtonText: 'Batal'
-                    }).then((result) => {
-                        if (result.isConfirmed) {
-                            form.submit();
-                        }
-                    });
-                });
-            });
         });
     </script>
 @endpush

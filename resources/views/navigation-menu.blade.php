@@ -2,6 +2,8 @@
     $authUser = Auth::user();
     $currentTeam = $authUser?->currentTeam;
     $hasEnabledTwoFactor = (bool) $authUser?->hasEnabledTwoFactorAuthentication();
+    $signedInRole = $authUser?->appRole?->name ?? 'User';
+    $signedInUsername = $authUser?->username ?: $authUser?->name;
 @endphp
 
 <div>
@@ -29,12 +31,34 @@
                     </svg>
                 </button>
             </div>
-
+            
             @php
                 $profileMenuActive =
                     request()->routeIs('profile.*') || request()->routeIs('twofactor.setup', 'twofactor.setup.*');
                 $teamsMenuActive = request()->routeIs('teams.show') || request()->routeIs('teams.create');
-                $barangMenuActive = request()->routeIs('items.*');
+                $barangMenuActive =
+                    request()->routeIs('items.*') ||
+                    request()->routeIs('item-groups.*') ||
+                    request()->routeIs('item-types.*') ||
+                    request()->routeIs('units.*');
+                $supplierMenuActive = request()->routeIs('suppliers.*');
+                $gudangMenuActive =
+                    request()->routeIs('warehouses.*') ||
+                    request()->routeIs('good-stocks.*') ||
+                    request()->routeIs('bad-stocks.*') ||
+                    request()->routeIs('return-stocks.*') ||
+                    request()->routeIs('warehouse-loads.*') ||
+                    request()->routeIs('deliveries.*');
+                $mobilMenuActive = request()->routeIs('cars.*') || request()->routeIs('car-types.*');
+                $pembelianMenuActive =
+                    request()->routeIs('purchase-orders.*') ||
+                    request()->routeIs('purchase-invoices.*') ||
+                    request()->routeIs('purchase-prices.*');
+                $penjualanMenuActive =
+                    request()->routeIs('sales-orders.*') ||
+                    request()->routeIs('penjualans.*') ||
+                    request()->routeIs('sales-invoices.*') ||
+                    request()->routeIs('sales-prices.*');
             @endphp
 
             <nav class="flex-1 space-y-4 overflow-y-auto px-3 py-4">
@@ -53,6 +77,12 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor)
+                        <li>
+                            <a href="{{ route('suppliers.index') }}"
+                                class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ $supplierMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                                <span>Supplier</span>
+                            </a>
+                        </li>
                         <li x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $barangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -67,20 +97,190 @@
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 <li>
                                     <a href="{{ route('items.index') }}"
-                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('items.index') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('items.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Data Barang</span>
                                     </a>
                                 </li>
                                 <li>
-                                    <a href="{{ route('items.create') }}"
-                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('items.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
-                                        <span>Tambah Barang</span>
+                                    <a href="{{ route('item-groups.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('item-groups.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Group Barang</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('item-types.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('item-types.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Jenis Barang</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('units.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('units.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Satuan Barang</span>
+                                    </a>
+                                </li>
+
+                            </ul>
+                        </li>
+                    @endif
+
+                    @if ($hasEnabledTwoFactor)
+                        <li x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }">
+                            <button type="button"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $pembelianMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                @click="open = !open">
+                                <span>Pembelian</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                <li>
+                                    <a href="{{ route('purchase-orders.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Purchase Order</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('purchase-invoices.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-invoices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Invoice Pembelian</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('purchase-prices.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-prices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Harga Beli</span>
                                     </a>
                                 </li>
                             </ul>
                         </li>
                     @endif
 
+                    @if ($hasEnabledTwoFactor)
+                        <li x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }">
+                            <button type="button"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $mobilMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                @click="open = !open">
+                                <span>Mobil</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                <li>
+                                    <a href="{{ route('cars.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('cars.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Data Mobil</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('car-types.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('car-types.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Jenis Mobil</span>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+                    @endif
+
+                    @if ($hasEnabledTwoFactor)
+                        <li x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }">
+                            <button type="button"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $gudangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                @click="open = !open">
+                                <span>Gudang</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                <li>
+                                    <a href="{{ route('warehouses.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('warehouses.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Master Gudang</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('good-stocks.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('good-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Good Stok</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('bad-stocks.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('bad-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Bad Stok</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('return-stocks.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('return-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Retur Stock</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('warehouse-loads.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('warehouse-loads.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Load Gudang Barang</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('deliveries.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('deliveries.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Delivery Order</span>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+                    @endif
+
+                    @if ($hasEnabledTwoFactor)
+                        <li x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }">
+                            <button type="button"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $penjualanMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                @click="open = !open">
+                                <span>Penjualan</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                <li>
+                                    <a href="{{ route('sales-orders.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Sales Order</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('sales-invoices.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-invoices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Sales Invoice</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('penjualans.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('penjualans.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Data Penjualan</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a href="{{ route('sales-prices.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-prices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Harga Jual</span>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+                    @endif
                     <li x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }">
                         <button type="button"
                             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $profileMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -108,7 +308,11 @@
                         </ul>
                     </li>
 
-                    @if ($hasEnabledTwoFactor && Laravel\Jetstream\Jetstream::hasTeamFeatures() && $currentTeam)
+                    @if (
+                        $hasEnabledTwoFactor &&
+                            Laravel\Jetstream\Jetstream::hasTeamFeatures() &&
+                            $currentTeam &&
+                            $authUser?->isPowerAdmin())
                         <li x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $teamsMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -127,19 +331,22 @@
                                         <span>Settings</span>
                                     </a>
                                 </li>
-                                <li>
-                                    <a href="{{ route('teams.create') }}"
-                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
-                                        <span>Create Teams</span>
-                                    </a>
-                                </li>
+                                @if ($authUser?->isPowerAdmin())
+                                    <li>
+                                        <a href="{{ route('teams.create') }}"
+                                            class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                            <span>Create Teams</span>
+                                        </a>
+                                    </li>
+                                @endif
                             </ul>
                         </li>
                     @endif
 
-                    @if (! $hasEnabledTwoFactor)
+                    @if (!$hasEnabledTwoFactor)
                         <li>
-                            <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                            <div
+                                class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                                 Two Factor masih belum aktif. Silakan selesaikan setup OTP.
                             </div>
                         </li>
@@ -149,7 +356,7 @@
 
             <div class="border-t border-slate-800 p-4">
                 <p class="text-xs font-medium text-slate-400">Signed in as</p>
-                <p class="mt-1 text-sm font-semibold text-white">{{ $authUser?->name }}</p>
+                <p class="mt-1 text-sm font-semibold text-white">{{ $signedInUsername }} - {{ $signedInRole }}</p>
                 <p class="text-xs text-slate-400">{{ $authUser?->email }}</p>
 
                 <form method="POST" action="{{ route('logout') }}" class="mt-4">

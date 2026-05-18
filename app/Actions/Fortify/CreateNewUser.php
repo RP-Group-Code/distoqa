@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 use Laravel\Jetstream\Jetstream;
+use Spatie\Permission\Models\Role;
 
 class CreateNewUser implements CreatesNewUsers
 {
@@ -31,11 +32,16 @@ class CreateNewUser implements CreatesNewUsers
             'terms' => Jetstream::hasTermsAndPrivacyPolicyFeature() ? ['accepted', 'required'] : '',
         ])->validate();
 
-        return DB::transaction(function () use ($input) {
+        $defaultRoleId = Role::query()
+            ->whereRaw('LOWER(name) = ?', ['user'])
+            ->value('id');
+
+        return DB::transaction(function () use ($input, $defaultRoleId) {
             return tap(User::create([
                 'name' => $input['name'],
                 'username' => $input['username'],
                 'email' => $input['email'],
+                'role_id' => $defaultRoleId,
                 'password' => Hash::make($input['password']),
             ]), function (User $user) {
                 $this->createTeam($user);

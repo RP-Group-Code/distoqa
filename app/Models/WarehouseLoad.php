@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class WarehouseLoad extends Model
+{
+    use SoftDeletes;
+
+    protected $table = 'load_barang_head';
+
+    protected $fillable = [
+        'delivery_head_id',
+        'sales_order_head_id',
+        'gudang_id',
+        'mobil_id',
+        'doc_no',
+        'status',
+        'created_by',
+    ];
+
+    public function delivery(): BelongsTo
+    {
+        return $this->belongsTo(Delivery::class, 'delivery_head_id');
+    }
+
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'gudang_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function details(): HasMany
+    {
+        return $this->hasMany(WarehouseLoadDetail::class, 'load_barang_head_id');
+    }
+}

@@ -124,12 +124,12 @@ return new class extends Migration
         Schema::create('harga_jual', function (Blueprint $table) {
             $table->id();
             $table->foreignId('barang_id')->constrained('barang')->cascadeOnDelete();
-            $table->foreignId('customer_id')->nullable()->constrained('customer')->nullOnDelete();
+            $table->foreignId('gorup_customer_id')->nullable()->constrained('group_customer')->nullOnDelete();
             $table->decimal('harga', 18, 2)->default(0);
             $table->date('berlaku_mulai')->nullable();
             $table->date('berlaku_sampai')->nullable();
             $table->timestamps();
-            $table->index(['barang_id', 'customer_id']);
+            $table->index(['barang_id', 'gorup_customer_id']);
         });
 
         Schema::create('stok_barang', function (Blueprint $table) {
@@ -217,6 +217,10 @@ return new class extends Migration
             $table->foreignId('purchase_order_head_id')->constrained('purchase_order_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('disc', 5, 2)->default(0);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -253,8 +257,14 @@ return new class extends Migration
             $table->id();
             $table->foreignId('pembelian_invoice_head_id')->constrained('pembelian_invoice_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
+            $table->unsignedBigInteger('hargabeli_id')->nullable();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('disc', 5, 2)->default(0);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
+            $table->index('hargabeli_id');
         });
 
         Schema::create('sales_order_head', function (Blueprint $table) {
@@ -275,6 +285,10 @@ return new class extends Migration
             $table->foreignId('sales_order_head_id')->constrained('sales_order_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('disc', 5, 2)->default(0);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -331,6 +345,10 @@ return new class extends Migration
             $table->foreignId('penjualan_head_id')->constrained('penjualan_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('disc', 5, 2)->default(0);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -349,6 +367,10 @@ return new class extends Migration
             $table->foreignId('sales_invoice_head_id')->constrained('sales_invoice_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('disc', 5, 2)->default(0);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -367,6 +389,9 @@ return new class extends Migration
             $table->foreignId('returjual_head_id')->constrained('returjual_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -385,6 +410,9 @@ return new class extends Migration
             $table->foreignId('returbeli_head_id')->constrained('returbeli_head')->cascadeOnDelete();
             $table->foreignId('barang_id')->constrained('barang')->restrictOnDelete();
             $table->decimal('qty', 18, 2)->default(0);
+            $table->decimal('dpp', 18, 2)->default(0);
+            $table->decimal('ppn', 5, 2)->default(11.00);
+            $table->decimal('total', 18, 2)->default(0);
             $table->timestamps();
         });
 
@@ -601,4 +629,3 @@ return new class extends Migration
         Schema::dropIfExists('jenis_barang');
     }
 };
-

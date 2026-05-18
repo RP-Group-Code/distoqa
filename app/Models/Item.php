@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
@@ -86,5 +87,15 @@ class Item extends Model
     public function satuanEmpat(): BelongsTo
     {
         return $this->belongsTo(Unit::class, 'satuan4');
+    }
+
+    public function purchasePrices(): HasMany
+    {
+        return $this->hasMany(PurchasePrice::class, 'barang_id');
+    }
+
+    public function salesPrices(): HasMany
+    {
+        return $this->hasMany(SalesPrice::class, 'barang_id');
     }
 }

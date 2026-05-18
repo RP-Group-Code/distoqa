@@ -51,25 +51,3 @@
     </div>
 </x-app-layout>
 
-@push('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script>
-        document.getElementById('itemEditForm').addEventListener('submit', function (e) {
-            e.preventDefault();
-            const form = this;
-
-            Swal.fire({
-                title: 'Update barang?',
-                text: 'Perubahan data akan disimpan.',
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: 'Ya, update',
-                cancelButtonText: 'Batal'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    form.submit();
-                }
-            });
-        });
-    </script>
-@endpush

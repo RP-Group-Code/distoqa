@@ -28,25 +28,3 @@
     </div>
 </x-app-layout>
 
-@push('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script>
-        document.getElementById('itemCreateForm').addEventListener('submit', function (e) {
-            e.preventDefault();
-            const form = this;
-
-            Swal.fire({
-                title: 'Tambah barang?',
-                text: 'Pastikan data barang sudah benar.',
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: 'Ya, simpan',
-                cancelButtonText: 'Batal'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    form.submit();
-                }
-            });
-        });
-    </script>
-@endpush
