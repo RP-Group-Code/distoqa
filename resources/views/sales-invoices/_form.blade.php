@@ -1,5 +1,5 @@
 @php
-    $paymentStatusOptions = ['unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled'];
+    $paymentStatusOptions = ['draft','unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled'];
 
     $detailRows = old('details');
 

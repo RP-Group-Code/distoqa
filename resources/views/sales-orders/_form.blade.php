@@ -1,5 +1,5 @@
 @php
-    $statusOptions = ['draft', 'submitted', 'approved', 'partial_fulfilled', 'fulfilled', 'cancelled', 'closed'];
+    $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
 
     $detailRows = old('details');
 
