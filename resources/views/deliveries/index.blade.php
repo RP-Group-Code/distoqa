@@ -1,4 +1,7 @@
 <x-app-layout title="Delivery Order">
+    @php
+        $canEditPosted = auth()->user()?->isAdmin() ?? false;
+    @endphp
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -19,10 +22,28 @@
                     <div class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">{{ session('error') }}</div>
                 @endif
 
+                <form id="delivery-bulk-status-form" method="POST" action="{{ route('deliveries.bulk-status') }}" class="mb-4 hidden rounded-md border border-indigo-200 bg-indigo-50 px-4 py-3" data-bulk-status-bar>
+                    @csrf
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p class="text-sm font-medium text-indigo-800"><span data-selected-count>0</span> data dipilih</p>
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <select name="status" class="rounded-md border-indigo-200 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                @foreach ($statusOptions as $statusOption)
+                                    <option value="{{ $statusOption }}">{{ ucfirst(str_replace('_', ' ', $statusOption)) }}</option>
+                                @endforeach
+                            </select>
+                            <x-button type="submit">Update Status</x-button>
+                        </div>
+                    </div>
+                </form>
+
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
                             <tr>
+                                <th class="px-4 py-3 text-left">
+                                    <input type="checkbox" data-check-all class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                                </th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sales Order</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Customer</th>
@@ -35,6 +56,9 @@
                         <tbody class="divide-y divide-gray-100 bg-white">
                             @forelse ($deliveries as $delivery)
                                 <tr>
+                                    <td class="px-4 py-3">
+                                        <input type="checkbox" name="ids[]" value="{{ $delivery->id }}" form="delivery-bulk-status-form" data-row-check class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                                    </td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $delivery->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $delivery->salesOrder?->doc_no ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $delivery->salesOrder?->customer?->nama ?: '-' }}</td>
@@ -43,7 +67,9 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ optional($delivery->created_at)->format('Y-m-d H:i') }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            <a href="{{ route('deliveries.edit', $delivery) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
+                                            @if ($delivery->status !== 'post' || $canEditPosted)
+                                                <a href="{{ route('deliveries.edit', $delivery) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
+                                            @endif
 
                                             <form method="POST" action="{{ route('deliveries.destroy', $delivery) }}">
                                                 @csrf
@@ -55,7 +81,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data delivery order.</td>
+                                    <td colspan="8" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data delivery order.</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -64,5 +90,30 @@
             </div>
         </div>
     </div>
-</x-app-layout>
 
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const checkAll = document.querySelector('[data-check-all]');
+            const checks = Array.from(document.querySelectorAll('[data-row-check]'));
+            const bar = document.querySelector('[data-bulk-status-bar]');
+            const count = document.querySelector('[data-selected-count]');
+
+            const refresh = () => {
+                const selected = checks.filter((check) => check.checked).length;
+                if (bar) bar.classList.toggle('hidden', selected === 0);
+                if (count) count.textContent = selected;
+                if (checkAll) {
+                    checkAll.checked = selected > 0 && selected === checks.length;
+                    checkAll.indeterminate = selected > 0 && selected < checks.length;
+                }
+            };
+
+            checkAll?.addEventListener('change', () => {
+                checks.forEach((check) => check.checked = checkAll.checked);
+                refresh();
+            });
+            checks.forEach((check) => check.addEventListener('change', refresh));
+            refresh();
+        });
+    </script>
+</x-app-layout>

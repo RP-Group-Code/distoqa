@@ -63,13 +63,20 @@
 
     <div>
         <x-label for="status" value="Status" />
-        <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-            @foreach ($statusOptions as $status)
-                <option value="{{ $status }}" @selected(old('status', $warehouseLoad->status ?? 'draft') === $status)>
-                    {{ strtoupper($status) }}
-                </option>
-            @endforeach
-        </select>
+        @if (isset($warehouseLoad))
+            <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                @foreach ($statusOptions as $status)
+                    <option value="{{ $status }}" @selected(old('status', $warehouseLoad->status ?? 'draft') === $status)>
+                        {{ strtoupper($status) }}
+                    </option>
+                @endforeach
+            </select>
+        @else
+            <input type="hidden" name="status" value="draft">
+            <select id="status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
+                <option value="draft" selected>DRAFT</option>
+            </select>
+        @endif
         <x-input-error for="status" class="mt-2" />
     </div>
 

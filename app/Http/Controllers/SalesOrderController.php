@@ -22,8 +22,9 @@ class SalesOrderController extends Controller
             ->withCount('details')
             ->latest()
             ->get();
+        $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
 
-        return view('sales-orders.index', compact('salesOrders'));
+        return view('sales-orders.index', compact('salesOrders', 'statusOptions'));
     }
 
     public function create(): View
@@ -42,7 +43,7 @@ class SalesOrderController extends Controller
             $salesOrder = SalesOrder::create([
                 'customer_id' => $validated['customer_id'],
                 'doc_no' => $this->generateDocNo(),
-                'status' => $validated['status'],
+                'status' => 'draft',
                 'created_by' => Auth::id(),
             ]);
 
@@ -120,6 +121,23 @@ class SalesOrderController extends Controller
                 ->route('sales-orders.index')
                 ->with('error', 'Sales Order tidak bisa dihapus karena masih dipakai data lain.');
         }
+    }
+
+    public function bulkUpdateStatus(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:sales_order_head,id'],
+            'status' => ['required', 'in:draft,approved,pending,cancelled,post'],
+        ]);
+
+        SalesOrder::query()
+            ->whereIn('id', $validated['ids'])
+            ->update(['status' => $validated['status']]);
+
+        return redirect()
+            ->route('sales-orders.index')
+            ->with('success', count($validated['ids']).' Sales Order berhasil diubah status.');
     }
 
     protected function validateSalesOrder(Request $request): array

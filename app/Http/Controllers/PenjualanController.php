@@ -59,6 +59,10 @@ class PenjualanController extends Controller
             })->all();
 
             $penjualan->details()->createMany($details);
+
+            if ($validated['status'] === 'post') {
+                $this->markSalesInvoicesAsPosted([$validated['sales_invoice_head_id']]);
+            }
         });
 
         return redirect()
@@ -101,6 +105,10 @@ class PenjualanController extends Controller
             })->all();
 
             $penjualan->details()->createMany($details);
+
+            if ($validated['status'] === 'post') {
+                $this->markSalesInvoicesAsPosted([$validated['sales_invoice_head_id']]);
+            }
         });
 
         return redirect()
@@ -134,7 +142,7 @@ class PenjualanController extends Controller
                 Rule::exists('sales_invoice_head', 'id')
                     ->where(fn ($query) => $query->where('payment_status', 'paid')->whereNull('deleted_at')),
             ],
-            'status' => ['required', 'string', 'max:50'],
+            'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'gt:0'],
@@ -195,6 +203,27 @@ class PenjualanController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('penjualan_head', 'RKPJ', 'J');
+    }
+
+    /**
+     * @param array<int, int|string|null> $salesInvoiceIds
+     */
+    private function markSalesInvoicesAsPosted(array $salesInvoiceIds): void
+    {
+        $ids = collect($salesInvoiceIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        SalesInvoice::query()
+            ->whereIn('id', $ids)
+            ->update(['payment_status' => 'post']);
     }
 
     /**

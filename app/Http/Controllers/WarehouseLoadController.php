@@ -34,8 +34,9 @@ class WarehouseLoadController extends Controller
             )
             ->orderByDesc('load_barang_head.id')
             ->get();
+        $statusOptions = ['draft', 'pending', 'loaded', 'cancelled', 'post'];
 
-        return view('warehouse-loads.index', compact('warehouseLoads'));
+        return view('warehouse-loads.index', compact('warehouseLoads', 'statusOptions'));
     }
 
     public function create(): View
@@ -56,7 +57,7 @@ class WarehouseLoadController extends Controller
             ],
             'gudang_id' => ['required', 'exists:gudang,id'],
             'mobil_id' => ['nullable', 'exists:mobil,id'],
-            'status' => ['required', 'string', 'max:50'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'min:0'],
@@ -91,6 +92,7 @@ class WarehouseLoadController extends Controller
                 $payload['sales_order_head_id'] = $delivery->sales_order_head_id;
             }
             $payload['doc_no'] = $this->generateDocNo();
+            $payload['status'] = 'draft';
             $payload['created_by'] = Auth::id();
 
             $warehouseLoad = WarehouseLoad::create($payload);
@@ -118,7 +120,7 @@ class WarehouseLoadController extends Controller
             'gudang_id' => ['required', 'exists:gudang,id'],
             'mobil_id' => ['nullable', 'exists:mobil,id'],
             'doc_no' => ['required', 'string', 'max:100', Rule::unique('load_barang_head', 'doc_no')->ignore($load_barang_gudang->id)],
-            'status' => ['required', 'string', 'max:50'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'min:0'],
@@ -156,6 +158,10 @@ class WarehouseLoadController extends Controller
             $load_barang_gudang->update($payload);
             $load_barang_gudang->details()->delete();
             $load_barang_gudang->details()->createMany($normalizedDetails);
+
+            if ($validated['status'] === 'loaded') {
+                $this->markDeliveriesAsPosted([$validated['delivery_head_id']]);
+            }
         });
 
         return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil diubah.');
@@ -172,6 +178,35 @@ class WarehouseLoadController extends Controller
 
             return redirect()->route('warehouse-loads.index')->with('error', 'Load Barang Gudang tidak bisa dihapus karena masih dipakai data lain.');
         }
+    }
+
+    public function bulkUpdateStatus(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:load_barang_head,id'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
+        ]);
+
+        DB::transaction(function () use ($validated): void {
+            $deliveryIds = WarehouseLoad::query()
+                ->whereIn('id', $validated['ids'])
+                ->pluck('delivery_head_id')
+                ->filter()
+                ->all();
+
+            WarehouseLoad::query()
+                ->whereIn('id', $validated['ids'])
+                ->update(['status' => $validated['status']]);
+
+            if ($validated['status'] === 'loaded') {
+                $this->markDeliveriesAsPosted($deliveryIds);
+            }
+        });
+
+        return redirect()
+            ->route('warehouse-loads.index')
+            ->with('success', count($validated['ids']).' Load Gudang berhasil diubah status.');
     }
 
     /**
@@ -256,13 +291,34 @@ class WarehouseLoadController extends Controller
             'deliveries' => $deliveries,
             'warehouses' => Warehouse::query()->orderBy('nama')->get(['id', 'nama']),
             'cars' => DB::table('mobil')->orderBy('plat_nomor')->get(['id', 'plat_nomor', 'nama']),
-            'statusOptions' => ['draft', 'pending', 'loaded', 'cancelled'],
+            'statusOptions' => ['draft', 'pending', 'loaded', 'cancelled', 'post'],
         ];
     }
 
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('load_barang_head', 'LB', 'J');
+    }
+
+    /**
+     * @param array<int, int|string|null> $deliveryIds
+     */
+    private function markDeliveriesAsPosted(array $deliveryIds): void
+    {
+        $ids = collect($deliveryIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        DB::table('delivery_head')
+            ->whereIn('id', $ids)
+            ->update(['status' => 'post']);
     }
 
     /**

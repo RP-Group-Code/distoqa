@@ -24,8 +24,9 @@ class SalesInvoiceController extends Controller
             ->withCount('details')
             ->latest()
             ->get();
+        $paymentStatusOptions = ['draft', 'unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled', 'post'];
 
-        return view('sales-invoices.index', compact('salesInvoices'));
+        return view('sales-invoices.index', compact('salesInvoices', 'paymentStatusOptions'));
     }
 
     public function create(): View
@@ -45,7 +46,7 @@ class SalesInvoiceController extends Controller
                 'customer_id' => $validated['customer_id'],
                 'load_barang_head_id' => $validated['load_barang_head_id'],
                 'doc_no' => $this->generateDocNo(),
-                'payment_status' => $validated['payment_status'],
+                'payment_status' => 'draft',
             ]);
 
             $details = collect($validated['details'])->map(function (array $detail): array {
@@ -101,6 +102,10 @@ class SalesInvoiceController extends Controller
             })->all();
 
             $salesInvoice->details()->createMany($details);
+
+            if ($validated['payment_status'] === 'paid') {
+                $this->markWarehouseLoadsAsPosted([$validated['load_barang_head_id']]);
+            }
         });
 
         return redirect()
@@ -125,6 +130,35 @@ class SalesInvoiceController extends Controller
         }
     }
 
+    public function bulkUpdateStatus(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:sales_invoice_head,id'],
+            'payment_status' => ['required', Rule::in(['draft', 'unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled', 'post'])],
+        ]);
+
+        DB::transaction(function () use ($validated): void {
+            $warehouseLoadIds = SalesInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->pluck('load_barang_head_id')
+                ->filter()
+                ->all();
+
+            SalesInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->update(['payment_status' => $validated['payment_status']]);
+
+            if ($validated['payment_status'] === 'paid') {
+                $this->markWarehouseLoadsAsPosted($warehouseLoadIds);
+            }
+        });
+
+        return redirect()
+            ->route('sales-invoices.index')
+            ->with('success', count($validated['ids']).' Sales Invoice berhasil diubah status.');
+    }
+
     protected function validateSalesInvoice(Request $request): array
     {
         $validated = $request->validate([
@@ -134,7 +168,7 @@ class SalesInvoiceController extends Controller
                 Rule::exists('load_barang_head', 'id')
                     ->where(fn ($query) => $query->where('status', 'loaded')->whereNull('deleted_at')),
             ],
-            'payment_status' => ['required', 'string', 'max:50'],
+            'payment_status' => ['required', Rule::in(['draft', 'unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'gt:0'],
@@ -197,6 +231,27 @@ class SalesInvoiceController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('sales_invoice_head', 'SINV', 'J');
+    }
+
+    /**
+     * @param array<int, int|string|null> $warehouseLoadIds
+     */
+    private function markWarehouseLoadsAsPosted(array $warehouseLoadIds): void
+    {
+        $ids = collect($warehouseLoadIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        WarehouseLoad::query()
+            ->whereIn('id', $ids)
+            ->update(['status' => 'post']);
     }
 
     /**

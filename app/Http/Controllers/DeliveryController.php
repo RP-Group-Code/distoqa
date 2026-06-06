@@ -21,8 +21,9 @@ class DeliveryController extends Controller
             ->withCount('details')
             ->latest()
             ->get();
+        $statusOptions = ['draft', 'pending', 'delivered', 'post'];
 
-        return view('deliveries.index', compact('deliveries'));
+        return view('deliveries.index', compact('deliveries', 'statusOptions'));
     }
 
     public function create(): View
@@ -41,7 +42,7 @@ class DeliveryController extends Controller
             $delivery = Delivery::create([
                 'sales_order_head_id' => $validated['sales_order_head_id'],
                 'doc_no' => $this->generateDocNo(),
-                'status' => $validated['status'],
+                'status' => 'draft',
             ]);
 
             $details = collect($validated['details'])->map(function (array $detail): array {
@@ -90,6 +91,10 @@ class DeliveryController extends Controller
             })->all();
 
             $delivery->details()->createMany($details);
+
+            if ($validated['status'] === 'delivered') {
+                $this->markSalesOrdersAsPosted([$validated['sales_order_head_id']]);
+            }
         });
 
         return redirect()
@@ -114,6 +119,35 @@ class DeliveryController extends Controller
         }
     }
 
+    public function bulkUpdateStatus(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:delivery_head,id'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'delivered', 'post'])],
+        ]);
+
+        DB::transaction(function () use ($validated): void {
+            $salesOrderIds = Delivery::query()
+                ->whereIn('id', $validated['ids'])
+                ->pluck('sales_order_head_id')
+                ->filter()
+                ->all();
+
+            Delivery::query()
+                ->whereIn('id', $validated['ids'])
+                ->update(['status' => $validated['status']]);
+
+            if ($validated['status'] === 'delivered') {
+                $this->markSalesOrdersAsPosted($salesOrderIds);
+            }
+        });
+
+        return redirect()
+            ->route('deliveries.index')
+            ->with('success', count($validated['ids']).' Delivery Order berhasil diubah status.');
+    }
+
     protected function validateDelivery(Request $request): array
     {
         $validated = $request->validate([
@@ -122,7 +156,7 @@ class DeliveryController extends Controller
                 Rule::exists('sales_order_head', 'id')
                     ->where(fn ($query) => $query->where('status', 'approved')->whereNull('deleted_at')),
             ],
-            'status' => ['required', Rule::in(['draft', 'pending', 'delivered'])],
+            'status' => ['required', Rule::in(['draft', 'pending', 'delivered', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'min:0'],
@@ -161,6 +195,27 @@ class DeliveryController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('delivery_head', 'DO', 'J');
+    }
+
+    /**
+     * @param array<int, int|string|null> $salesOrderIds
+     */
+    private function markSalesOrdersAsPosted(array $salesOrderIds): void
+    {
+        $ids = collect($salesOrderIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        SalesOrder::query()
+            ->whereIn('id', $ids)
+            ->update(['status' => 'post']);
     }
 
     /**

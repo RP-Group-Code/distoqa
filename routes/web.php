@@ -3,8 +3,10 @@
 use App\Http\Controllers\BadStockController;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\GoodStockController;
+use App\Http\Controllers\GroupCustomerController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
@@ -17,6 +19,7 @@ use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\SalesInvoiceController;
 use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\SalesPriceController;
+use App\Http\Controllers\SalesmanController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\TwoFactorSetupController;
 use App\Http\Controllers\UnitController;
@@ -45,101 +48,155 @@ Route::middleware([
         })->name('dashboard');
 
         Route::resource('barang', ItemController::class)
+            ->middleware('role.access')
             ->except(['show'])
             ->parameters(['barang' => 'item'])
             ->names('items');
 
         Route::resource('supplier', SupplierController::class)
+            ->middleware('role.access')
             ->except(['show'])
             ->parameters(['supplier' => 'supplier'])
             ->names('suppliers');
 
+        Route::resource('group-customer', GroupCustomerController::class)
+            ->middleware('role.access')
+            ->except(['show'])
+            ->parameters(['group-customer' => 'groupCustomer'])
+            ->names('group-customers');
+
+        Route::resource('customer', CustomerController::class)
+            ->middleware('role.access')
+            ->except(['show'])
+            ->parameters(['customer' => 'customer'])
+            ->names('customers');
+
+        Route::resource('salesman', SalesmanController::class)
+            ->middleware('role.access')
+            ->except(['show'])
+            ->parameters(['salesman' => 'salesman'])
+            ->names('salesmen');
+
         Route::resource('gudang', WarehouseController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang' => 'warehouse'])
             ->names('warehouses');
 
         Route::resource('jenis-mobil', CarTypeController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['jenis-mobil' => 'car_type'])
             ->names('car-types');
 
         Route::resource('mobil', CarController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['mobil' => 'car'])
             ->names('cars');
 
         Route::resource('gudang-goodstock', GoodStockController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang-goodstock' => 'good_stock'])
             ->names('good-stocks');
 
         Route::resource('gudang-badstock', BadStockController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang-badstock' => 'bad_stock'])
             ->names('bad-stocks');
 
         Route::resource('gudang-returstock', ReturnStockController::class)
+            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang-returstock' => 'retur_stock'])
             ->names('return-stocks');
 
+        Route::post('load-barang-gudang/bulk-status', [WarehouseLoadController::class, 'bulkUpdateStatus'])
+            ->middleware('role.access:operations,warehouse')
+            ->name('warehouse-loads.bulk-status');
+
         Route::resource('load-barang-gudang', WarehouseLoadController::class)
+            ->middleware('role.access:operations,warehouse')
             ->except(['show'])
             ->parameters(['load-barang-gudang' => 'load_barang_gudang'])
             ->names('warehouse-loads');
 
+        Route::post('delivery-order/bulk-status', [DeliveryController::class, 'bulkUpdateStatus'])
+            ->middleware('role.access:operations,warehouse')
+            ->name('deliveries.bulk-status');
+
         Route::resource('delivery-order', DeliveryController::class)
+            ->middleware('role.access:operations,warehouse')
             ->except(['show'])
             ->parameters(['delivery-order' => 'delivery'])
             ->names('deliveries');
 
         Route::resource('jenis-barang', ItemTypeController::class)
+            ->middleware('role.access')
             ->except(['show'])
             ->parameters(['jenis-barang' => 'jenis_barang'])
             ->names('item-types');
 
         Route::resource('group-barang', ItemGroupController::class)
+            ->middleware('role.access')
             ->except(['show'])
             ->parameters(['group-barang' => 'group_barang'])
             ->names('item-groups');
 
         Route::resource('satuan-barang', UnitController::class)
+            ->middleware('role.access')
             ->except(['show'])
             ->parameters(['satuan-barang' => 'satuan_barang'])
             ->names('units');
 
         Route::resource('purchase-order', PurchaseOrderController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['purchase-order' => 'purchaseOrder'])
             ->names('purchase-orders');
 
         Route::resource('invoice-pembelian', PurchaseInvoiceController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['invoice-pembelian' => 'purchaseInvoice'])
             ->names('purchase-invoices');
 
         Route::resource('harga-beli', PurchasePriceController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['harga-beli' => 'purchasePrice'])
             ->names('purchase-prices');
 
+        Route::post('sales-order/bulk-status', [SalesOrderController::class, 'bulkUpdateStatus'])
+            ->middleware('role.access:finance')
+            ->name('sales-orders.bulk-status');
+
         Route::resource('sales-order', SalesOrderController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['sales-order' => 'salesOrder'])
             ->names('sales-orders');
 
         Route::resource('penjualan', PenjualanController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['penjualan' => 'penjualan'])
             ->names('penjualans');
 
+        Route::post('sales-invoice/bulk-status', [SalesInvoiceController::class, 'bulkUpdateStatus'])
+            ->middleware('role.access:finance')
+            ->name('sales-invoices.bulk-status');
+
         Route::resource('sales-invoice', SalesInvoiceController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['sales-invoice' => 'salesInvoice'])
             ->names('sales-invoices');
 
         Route::resource('harga-jual', SalesPriceController::class)
+            ->middleware('role.access:finance')
             ->except(['show'])
             ->parameters(['harga-jual' => 'salesPrice'])
             ->names('sales-prices');

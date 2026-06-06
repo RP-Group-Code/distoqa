@@ -1,4 +1,7 @@
 <x-app-layout title="Data Penjualan">
+    @php
+        $canEditPosted = auth()->user()?->isAdmin() ?? false;
+    @endphp
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -41,7 +44,9 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->details_count }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            <a href="{{ route('penjualans.edit', $penjualan) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
+                                            @if ($penjualan->status !== 'post' || $canEditPosted)
+                                                <a href="{{ route('penjualans.edit', $penjualan) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
+                                            @endif
 
                                             <form method="POST" action="{{ route('penjualans.destroy', $penjualan) }}">
                                                 @csrf

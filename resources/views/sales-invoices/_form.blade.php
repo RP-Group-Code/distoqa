@@ -1,5 +1,5 @@
 @php
-    $paymentStatusOptions = ['draft','unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled'];
+    $paymentStatusOptions = ['draft','unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled', 'post'];
 
     $detailRows = old('details');
 
@@ -90,11 +90,18 @@
 
     <div>
         <x-label for="payment_status" value="Payment Status" />
-        <select id="payment_status" name="payment_status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-            @foreach ($paymentStatusOptions as $paymentStatusOption)
-                <option value="{{ $paymentStatusOption }}" @selected(old('payment_status', $salesInvoice->payment_status ?? 'unpaid') === $paymentStatusOption)>{{ ucfirst(str_replace('_', ' ', $paymentStatusOption)) }}</option>
-            @endforeach
-        </select>
+        @if (isset($salesInvoice))
+            <select id="payment_status" name="payment_status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                @foreach ($paymentStatusOptions as $paymentStatusOption)
+                    <option value="{{ $paymentStatusOption }}" @selected(old('payment_status', $salesInvoice->payment_status ?? 'draft') === $paymentStatusOption)>{{ ucfirst(str_replace('_', ' ', $paymentStatusOption)) }}</option>
+                @endforeach
+            </select>
+        @else
+            <input type="hidden" name="payment_status" value="draft">
+            <select id="payment_status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
+                <option value="draft" selected>Draft</option>
+            </select>
+        @endif
         <x-input-error for="payment_status" class="mt-2" />
     </div>
 </div>

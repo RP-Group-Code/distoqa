@@ -6,6 +6,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -89,10 +90,35 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class, 'role_id');
     }
 
+    public function salesman(): HasOne
+    {
+        return $this->hasOne(Salesman::class, 'user_id');
+    }
+
     public function isPowerAdmin(): bool
     {
+        return in_array($this->appRoleName(), ['power admin', 'power_admin'], true);
+    }
+
+    public function isAdmin(): bool
+    {
+        return in_array($this->appRoleName(), ['power admin', 'power_admin', 'admin'], true);
+    }
+
+    public function hasAppRole(string|array $roles): bool
+    {
+        $roleName = $this->appRoleName();
+        $roles = collect((array) $roles)
+            ->map(fn ($role) => strtolower(trim((string) $role)))
+            ->all();
+
+        return in_array($roleName, $roles, true);
+    }
+
+    private function appRoleName(): string
+    {
         if (empty($this->role_id)) {
-            return false;
+            return '';
         }
 
         $roleName = strtolower(trim((string) $this->appRole?->name));
@@ -101,6 +127,6 @@ class User extends Authenticatable
             $roleName = strtolower(trim((string) Role::query()->whereKey($this->role_id)->value('name')));
         }
 
-        return in_array($roleName, ['power admin', 'power_admin'], true);
+        return $roleName;
     }
 }
