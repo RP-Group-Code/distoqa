@@ -49,7 +49,11 @@ class WarehouseLoadController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'delivery_head_id' => ['required', 'exists:delivery_head,id'],
+            'delivery_head_id' => [
+                'required',
+                Rule::exists('delivery_head', 'id')
+                    ->where(fn ($query) => $query->where('status', 'delivered')->whereNull('deleted_at')),
+            ],
             'gudang_id' => ['required', 'exists:gudang,id'],
             'mobil_id' => ['nullable', 'exists:mobil,id'],
             'status' => ['required', 'string', 'max:50'],
@@ -60,6 +64,8 @@ class WarehouseLoadController extends Controller
 
         $delivery = DB::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
+            ->where('status', 'delivered')
+            ->whereNull('deleted_at')
             ->first(['id', 'sales_order_head_id']);
 
         if (!$delivery) {
@@ -104,7 +110,11 @@ class WarehouseLoadController extends Controller
     public function update(Request $request, WarehouseLoad $load_barang_gudang): RedirectResponse
     {
         $validated = $request->validate([
-            'delivery_head_id' => ['required', 'exists:delivery_head,id'],
+            'delivery_head_id' => [
+                'required',
+                Rule::exists('delivery_head', 'id')
+                    ->where(fn ($query) => $query->where('status', 'delivered')->whereNull('deleted_at')),
+            ],
             'gudang_id' => ['required', 'exists:gudang,id'],
             'mobil_id' => ['nullable', 'exists:mobil,id'],
             'doc_no' => ['required', 'string', 'max:100', Rule::unique('load_barang_head', 'doc_no')->ignore($load_barang_gudang->id)],
@@ -116,6 +126,8 @@ class WarehouseLoadController extends Controller
 
         $delivery = DB::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
+            ->where('status', 'delivered')
+            ->whereNull('deleted_at')
             ->first(['id', 'sales_order_head_id']);
 
         if (!$delivery) {
@@ -169,6 +181,8 @@ class WarehouseLoadController extends Controller
     {
         $deliveries = DB::table('delivery_head')
             ->leftJoin('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
+            ->where('delivery_head.status', 'delivered')
+            ->whereNull('delivery_head.deleted_at')
             ->select(
                 'delivery_head.id',
                 'delivery_head.doc_no',

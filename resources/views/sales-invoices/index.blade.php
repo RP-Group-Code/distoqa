@@ -25,7 +25,7 @@
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Customer</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Data Penjualan</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Load Gudang</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Payment Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Detail</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
@@ -36,7 +36,7 @@
                                 <tr>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $salesInvoice->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesInvoice->customer?->nama ?: '-' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $salesInvoice->penjualan?->doc_no ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $salesInvoice->warehouseLoad?->doc_no ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesInvoice->payment_status }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesInvoice->details_count }}</td>
                                     <td class="px-4 py-3 text-sm">

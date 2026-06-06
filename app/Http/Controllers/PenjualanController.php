@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Penjualan;
-use App\Models\SalesOrder;
+use App\Models\SalesInvoice;
 use App\Models\SalesPrice;
 use App\Support\DocumentNumberGenerator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PenjualanController extends Controller
@@ -18,7 +20,7 @@ class PenjualanController extends Controller
     public function index(): View
     {
         $penjualans = Penjualan::query()
-            ->with(['customer', 'salesOrder'])
+            ->with(['customer', 'salesInvoice'])
             ->withCount('details')
             ->latest()
             ->get();
@@ -41,7 +43,7 @@ class PenjualanController extends Controller
         DB::transaction(function () use ($validated): void {
             $penjualan = Penjualan::create([
                 'customer_id' => $validated['customer_id'],
-                'sales_order_head_id' => $validated['sales_order_head_id'] ?? null,
+                'sales_invoice_head_id' => $validated['sales_invoice_head_id'],
                 'doc_no' => $this->generateDocNo(),
                 'status' => $validated['status'],
             ]);
@@ -82,7 +84,7 @@ class PenjualanController extends Controller
         DB::transaction(function () use ($penjualan, $validated): void {
             $penjualan->update([
                 'customer_id' => $validated['customer_id'],
-                'sales_order_head_id' => $validated['sales_order_head_id'] ?? null,
+                'sales_invoice_head_id' => $validated['sales_invoice_head_id'],
                 'status' => $validated['status'],
             ]);
 
@@ -125,9 +127,13 @@ class PenjualanController extends Controller
 
     protected function validatePenjualan(Request $request): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
-            'sales_order_head_id' => ['nullable', 'exists:sales_order_head,id'],
+            'sales_invoice_head_id' => [
+                'required',
+                Rule::exists('sales_invoice_head', 'id')
+                    ->where(fn ($query) => $query->where('payment_status', 'paid')->whereNull('deleted_at')),
+            ],
             'status' => ['required', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
@@ -136,6 +142,31 @@ class PenjualanController extends Controller
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
+
+        $validated['details'] = $this->normalizeDetailsFromSalesInvoice(
+            (int) $validated['sales_invoice_head_id'],
+            $validated['details']
+        );
+
+        $sourceCustomerId = DB::table('sales_invoice_head')
+            ->where('id', $validated['sales_invoice_head_id'])
+            ->where('payment_status', 'paid')
+            ->whereNull('deleted_at')
+            ->value('customer_id');
+
+        if ((int) $sourceCustomerId !== (int) $validated['customer_id']) {
+            throw ValidationException::withMessages([
+                'customer_id' => ['Customer harus sama dengan customer pada Sales Invoice yang dipilih.'],
+            ]);
+        }
+
+        if (empty($validated['details'])) {
+            throw ValidationException::withMessages([
+                'sales_invoice_head_id' => ['Sales Invoice tidak memiliki detail barang untuk Data Penjualan.'],
+            ]);
+        }
+
+        return $validated;
     }
 
     protected function formOptions(): array
@@ -145,7 +176,14 @@ class PenjualanController extends Controller
                 ->with('groupCustomer:id,kode,nama')
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
-            'salesOrders' => SalesOrder::query()->orderByDesc('id')->get(['id', 'doc_no', 'customer_id', 'status']),
+            'salesInvoices' => SalesInvoice::query()
+                ->where('payment_status', 'paid')
+                ->with([
+                    'warehouseLoad:id,doc_no',
+                    'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
+                ])
+                ->orderByDesc('id')
+                ->get(['id', 'load_barang_head_id', 'doc_no', 'customer_id', 'payment_status']),
             'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
             'salesPrices' => SalesPrice::query()
                 ->orderByDesc('berlaku_mulai')
@@ -157,5 +195,40 @@ class PenjualanController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('penjualan_head', 'RKPJ', 'J');
+    }
+
+    /**
+     * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
+     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function normalizeDetailsFromSalesInvoice(int $salesInvoiceId, array $details): array
+    {
+        $invoiceDetails = DB::table('sales_invoice_detail')
+            ->where('sales_invoice_head_id', $salesInvoiceId)
+            ->select('barang_id', DB::raw('SUM(qty) as qty_invoice'))
+            ->groupBy('barang_id')
+            ->get();
+
+        $allowedBarangIds = $invoiceDetails
+            ->pluck('barang_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $inputByBarang = collect($details)
+            ->keyBy(fn (array $detail) => (int) ($detail['barang_id'] ?? 0));
+
+        $normalized = [];
+        foreach ($allowedBarangIds as $barangId) {
+            $detail = $inputByBarang->get($barangId, []);
+            $normalized[] = [
+                'barang_id' => $barangId,
+                'qty' => (float) ($detail['qty'] ?? 0),
+                'dpp' => (float) ($detail['dpp'] ?? 0),
+                'ppn' => (float) ($detail['ppn'] ?? 11),
+                'disc' => (float) ($detail['disc'] ?? 0),
+            ];
+        }
+
+        return $normalized;
     }
 }

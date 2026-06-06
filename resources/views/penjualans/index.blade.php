@@ -25,7 +25,7 @@
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Customer</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sales Order</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sales Invoice</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Detail</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
@@ -36,7 +36,7 @@
                                 <tr>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $penjualan->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->customer?->nama ?: '-' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->salesOrder?->doc_no ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->salesInvoice?->doc_no ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->status }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->details_count }}</td>
                                     <td class="px-4 py-3 text-sm">

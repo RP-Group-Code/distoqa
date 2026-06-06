@@ -15,6 +15,7 @@ class SalesInvoice extends Model
 
     protected $fillable = [
         'customer_id',
+        'load_barang_head_id',
         'penjualan_head_id',
         'doc_no',
         'payment_status',
@@ -23,6 +24,11 @@ class SalesInvoice extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    public function warehouseLoad(): BelongsTo
+    {
+        return $this->belongsTo(WarehouseLoad::class, 'load_barang_head_id');
     }
 
     public function penjualan(): BelongsTo

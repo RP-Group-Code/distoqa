@@ -4,13 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Item;
-use App\Models\Penjualan;
 use App\Models\SalesInvoice;
 use App\Models\SalesPrice;
+use App\Models\WarehouseLoad;
 use App\Support\DocumentNumberGenerator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SalesInvoiceController extends Controller
@@ -18,7 +20,7 @@ class SalesInvoiceController extends Controller
     public function index(): View
     {
         $salesInvoices = SalesInvoice::query()
-            ->with(['customer', 'penjualan'])
+            ->with(['customer', 'warehouseLoad'])
             ->withCount('details')
             ->latest()
             ->get();
@@ -41,7 +43,7 @@ class SalesInvoiceController extends Controller
         DB::transaction(function () use ($validated): void {
             $salesInvoice = SalesInvoice::create([
                 'customer_id' => $validated['customer_id'],
-                'penjualan_head_id' => $validated['penjualan_head_id'] ?? null,
+                'load_barang_head_id' => $validated['load_barang_head_id'],
                 'doc_no' => $this->generateDocNo(),
                 'payment_status' => $validated['payment_status'],
             ]);
@@ -82,7 +84,7 @@ class SalesInvoiceController extends Controller
         DB::transaction(function () use ($salesInvoice, $validated): void {
             $salesInvoice->update([
                 'customer_id' => $validated['customer_id'],
-                'penjualan_head_id' => $validated['penjualan_head_id'] ?? null,
+                'load_barang_head_id' => $validated['load_barang_head_id'],
                 'payment_status' => $validated['payment_status'],
             ]);
 
@@ -125,9 +127,13 @@ class SalesInvoiceController extends Controller
 
     protected function validateSalesInvoice(Request $request): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
-            'penjualan_head_id' => ['nullable', 'exists:penjualan_head,id'],
+            'load_barang_head_id' => [
+                'required',
+                Rule::exists('load_barang_head', 'id')
+                    ->where(fn ($query) => $query->where('status', 'loaded')->whereNull('deleted_at')),
+            ],
             'payment_status' => ['required', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
@@ -136,6 +142,33 @@ class SalesInvoiceController extends Controller
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
+
+        $validated['details'] = $this->normalizeDetailsFromWarehouseLoad(
+            (int) $validated['load_barang_head_id'],
+            $validated['details']
+        );
+
+        $sourceCustomerId = DB::table('load_barang_head')
+            ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
+            ->join('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
+            ->where('load_barang_head.id', $validated['load_barang_head_id'])
+            ->where('load_barang_head.status', 'loaded')
+            ->whereNull('load_barang_head.deleted_at')
+            ->value('sales_order_head.customer_id');
+
+        if ((int) $sourceCustomerId !== (int) $validated['customer_id']) {
+            throw ValidationException::withMessages([
+                'customer_id' => ['Customer harus sama dengan customer pada Load Gudang yang dipilih.'],
+            ]);
+        }
+
+        if (empty($validated['details'])) {
+            throw ValidationException::withMessages([
+                'load_barang_head_id' => ['Load Gudang tidak memiliki detail barang untuk Sales Invoice.'],
+            ]);
+        }
+
+        return $validated;
     }
 
     protected function formOptions(): array
@@ -145,7 +178,14 @@ class SalesInvoiceController extends Controller
                 ->with('groupCustomer:id,kode,nama')
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
-            'penjualans' => Penjualan::query()->orderByDesc('id')->get(['id', 'doc_no', 'customer_id', 'status']),
+            'warehouseLoads' => WarehouseLoad::query()
+                ->where('status', 'loaded')
+                ->with([
+                    'delivery.salesOrder:id,doc_no,customer_id',
+                    'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
+                ])
+                ->orderByDesc('id')
+                ->get(['id', 'delivery_head_id', 'doc_no', 'status']),
             'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
             'salesPrices' => SalesPrice::query()
                 ->orderByDesc('berlaku_mulai')
@@ -157,5 +197,40 @@ class SalesInvoiceController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('sales_invoice_head', 'SINV', 'J');
+    }
+
+    /**
+     * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
+     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function normalizeDetailsFromWarehouseLoad(int $warehouseLoadId, array $details): array
+    {
+        $loadDetails = DB::table('load_barang_detail')
+            ->where('load_barang_head_id', $warehouseLoadId)
+            ->select('barang_id', DB::raw('SUM(qty) as qty_load'))
+            ->groupBy('barang_id')
+            ->get();
+
+        $allowedBarangIds = $loadDetails
+            ->pluck('barang_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $inputByBarang = collect($details)
+            ->keyBy(fn (array $detail) => (int) ($detail['barang_id'] ?? 0));
+
+        $normalized = [];
+        foreach ($allowedBarangIds as $barangId) {
+            $detail = $inputByBarang->get($barangId, []);
+            $normalized[] = [
+                'barang_id' => $barangId,
+                'qty' => (float) ($detail['qty'] ?? 0),
+                'dpp' => (float) ($detail['dpp'] ?? 0),
+                'ppn' => (float) ($detail['ppn'] ?? 11),
+                'disc' => (float) ($detail['disc'] ?? 0),
+            ];
+        }
+
+        return $normalized;
     }
 }

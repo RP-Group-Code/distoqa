@@ -28,6 +28,33 @@
             'total' => 0,
         ]];
     }
+
+    $warehouseLoadsPayload = $warehouseLoads
+        ->map(function ($warehouseLoad) {
+            return [
+                'id' => $warehouseLoad->id,
+                'doc_no' => $warehouseLoad->doc_no,
+                'delivery_doc_no' => $warehouseLoad->delivery?->doc_no,
+                'sales_order_doc_no' => $warehouseLoad->delivery?->salesOrder?->doc_no,
+                'customer_id' => $warehouseLoad->delivery?->salesOrder?->customer_id,
+                'status' => $warehouseLoad->status,
+                'details' => $warehouseLoad->details
+                    ->map(function ($detail) {
+                        $itemName = $detail->item?->nama ?? ('Barang ID ' . $detail->barang_id);
+                        $itemSku = $detail->item?->sku;
+
+                        return [
+                            'barang_id' => (int) $detail->barang_id,
+                            'barang_label' => $itemName . ($itemSku ? ' (' . $itemSku . ')' : ''),
+                            'qty' => (float) $detail->qty,
+                        ];
+                    })
+                    ->values()
+                    ->all(),
+            ];
+        })
+        ->values()
+        ->all();
 @endphp
 
 <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -49,14 +76,16 @@
     </div>
 
     <div>
-        <x-label for="penjualan_head_id" value="Data Penjualan" />
-        <select id="penjualan_head_id" name="penjualan_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih data penjualan">
-            <option value="">Tanpa Data Penjualan</option>
-            @foreach ($penjualans as $penjualan)
-                <option value="{{ $penjualan->id }}" @selected((string) old('penjualan_head_id', $salesInvoice->penjualan_head_id ?? '') === (string) $penjualan->id)>{{ $penjualan->doc_no }} - {{ $penjualan->status }}</option>
+        <x-label for="load_barang_head_id" value="Load Gudang" />
+        <select id="load_barang_head_id" name="load_barang_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih load gudang" required>
+            <option value="">Pilih Load Gudang</option>
+            @foreach ($warehouseLoads as $warehouseLoad)
+                <option value="{{ $warehouseLoad->id }}" @selected((string) old('load_barang_head_id', $salesInvoice->load_barang_head_id ?? '') === (string) $warehouseLoad->id)>
+                    {{ $warehouseLoad->doc_no }}{{ $warehouseLoad->delivery?->doc_no ? ' | DO: '.$warehouseLoad->delivery->doc_no : '' }}{{ $warehouseLoad->delivery?->salesOrder?->doc_no ? ' | SO: '.$warehouseLoad->delivery->salesOrder->doc_no : '' }}
+                </option>
             @endforeach
         </select>
-        <x-input-error for="penjualan_head_id" class="mt-2" />
+        <x-input-error for="load_barang_head_id" class="mt-2" />
     </div>
 
     <div>
@@ -69,6 +98,12 @@
         <x-input-error for="payment_status" class="mt-2" />
     </div>
 </div>
+
+@if ($warehouseLoads->isEmpty())
+    <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
+        Data Load Gudang berstatus LOADED belum tersedia. Selesaikan Load Gudang terlebih dahulu sebelum membuat Sales Invoice.
+    </div>
+@endif
 
 <div class="mt-6">
     <div class="mb-2 flex items-center justify-between">
@@ -170,7 +205,9 @@
             const addRowButton = document.getElementById('add-row');
             const template = document.getElementById('detail-row-template');
             const customerSelect = document.getElementById('customer_id');
+            const warehouseLoadSelect = document.getElementById('load_barang_head_id');
             const salesPrices = @json($salesPrices);
+            const warehouseLoadMap = new Map(@json($warehouseLoadsPayload).map((warehouseLoad) => [String(warehouseLoad.id), warehouseLoad]));
 
             if (!detailBody || !addRowButton || !template || !customerSelect) {
                 return;
@@ -367,6 +404,60 @@
                 calculateRow(row);
             };
 
+            const clearRows = () => {
+                detailBody.innerHTML = '';
+                addRow();
+            };
+
+            const populateRowsFromWarehouseLoad = (warehouseLoadId) => {
+                const selected = warehouseLoadMap.get(String(warehouseLoadId || ''));
+                const details = Array.isArray(selected?.details) ? selected.details : [];
+
+                if (selected?.customer_id) {
+                    if (customerSelect.tomselect) {
+                        customerSelect.tomselect.setValue(String(selected.customer_id), true);
+                    } else {
+                        customerSelect.value = String(selected.customer_id);
+                    }
+                }
+
+                if (!details.length) {
+                    clearRows();
+                    return;
+                }
+
+                detailBody.innerHTML = '';
+
+                details.forEach((detail) => {
+                    const fragment = template.content.cloneNode(true);
+                    detailBody.appendChild(fragment);
+                    const row = detailBody.lastElementChild;
+                    reindexRows();
+                    window.initTomSelectIn?.(row);
+
+                    const barangSelect = row.querySelector('.barang-select');
+                    const qtyInput = row.querySelector('.qty-input');
+
+                    if (barangSelect) {
+                        if (barangSelect.tomselect) {
+                            barangSelect.tomselect.setValue(String(detail.barang_id), true);
+                        } else {
+                            barangSelect.value = String(detail.barang_id);
+                        }
+                    }
+
+                    if (qtyInput) {
+                        qtyInput.value = Number(detail.qty || 0).toFixed(2);
+                    }
+
+                    refreshItemLabels(row);
+                    syncRowPrice(row);
+                    calculateRow(row);
+                });
+
+                reindexRows();
+            };
+
             const isDesktopInputMode = () => window.matchMedia('(min-width: 1024px)').matches;
 
             const getKeyboardFields = (row) => {
@@ -411,6 +502,9 @@
 
             addRowButton.addEventListener('click', addRow);
             customerSelect.addEventListener('change', () => applyCustomerPricingToAllRows(true));
+            warehouseLoadSelect?.addEventListener('change', () => {
+                populateRowsFromWarehouseLoad(warehouseLoadSelect.value || '');
+            });
 
             detailBody.addEventListener('click', function (event) {
                 const button = event.target.closest('.remove-row');

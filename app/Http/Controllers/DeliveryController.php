@@ -117,7 +117,11 @@ class DeliveryController extends Controller
     protected function validateDelivery(Request $request): array
     {
         $validated = $request->validate([
-            'sales_order_head_id' => ['required', 'exists:sales_order_head,id'],
+            'sales_order_head_id' => [
+                'required',
+                Rule::exists('sales_order_head', 'id')
+                    ->where(fn ($query) => $query->where('status', 'approved')->whereNull('deleted_at')),
+            ],
             'status' => ['required', Rule::in(['draft', 'pending', 'delivered'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
@@ -141,6 +145,7 @@ class DeliveryController extends Controller
     protected function formOptions(): array
     {
         $salesOrders = SalesOrder::query()
+            ->where('status', 'approved')
             ->with([
                 'customer:id,nama',
                 'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),

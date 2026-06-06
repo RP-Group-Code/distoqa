@@ -15,6 +15,7 @@ class Penjualan extends Model
 
     protected $fillable = [
         'customer_id',
+        'sales_invoice_head_id',
         'sales_order_head_id',
         'doc_no',
         'status',
@@ -23,6 +24,11 @@ class Penjualan extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    public function salesInvoice(): BelongsTo
+    {
+        return $this->belongsTo(SalesInvoice::class, 'sales_invoice_head_id');
     }
 
     public function salesOrder(): BelongsTo

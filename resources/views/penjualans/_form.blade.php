@@ -28,6 +28,32 @@
             'total' => 0,
         ]];
     }
+
+    $salesInvoicesPayload = $salesInvoices
+        ->map(function ($salesInvoice) {
+            return [
+                'id' => $salesInvoice->id,
+                'doc_no' => $salesInvoice->doc_no,
+                'load_doc_no' => $salesInvoice->warehouseLoad?->doc_no,
+                'customer_id' => $salesInvoice->customer_id,
+                'payment_status' => $salesInvoice->payment_status,
+                'details' => $salesInvoice->details
+                    ->map(function ($detail) {
+                        $itemName = $detail->item?->nama ?? ('Barang ID ' . $detail->barang_id);
+                        $itemSku = $detail->item?->sku;
+
+                        return [
+                            'barang_id' => (int) $detail->barang_id,
+                            'barang_label' => $itemName . ($itemSku ? ' (' . $itemSku . ')' : ''),
+                            'qty' => (float) $detail->qty,
+                        ];
+                    })
+                    ->values()
+                    ->all(),
+            ];
+        })
+        ->values()
+        ->all();
 @endphp
 
 <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -49,14 +75,16 @@
     </div>
 
     <div>
-        <x-label for="sales_order_head_id" value="Sales Order" />
-        <select id="sales_order_head_id" name="sales_order_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih sales order">
-            <option value="">Tanpa Sales Order</option>
-            @foreach ($salesOrders as $salesOrder)
-                <option value="{{ $salesOrder->id }}" @selected((string) old('sales_order_head_id', $penjualan->sales_order_head_id ?? '') === (string) $salesOrder->id)>{{ $salesOrder->doc_no }} - {{ $salesOrder->status }}</option>
+        <x-label for="sales_invoice_head_id" value="Sales Invoice" />
+        <select id="sales_invoice_head_id" name="sales_invoice_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih sales invoice" required>
+            <option value="">Pilih Sales Invoice</option>
+            @foreach ($salesInvoices as $salesInvoice)
+                <option value="{{ $salesInvoice->id }}" @selected((string) old('sales_invoice_head_id', $penjualan->sales_invoice_head_id ?? '') === (string) $salesInvoice->id)>
+                    {{ $salesInvoice->doc_no }}{{ $salesInvoice->warehouseLoad?->doc_no ? ' | Load: '.$salesInvoice->warehouseLoad->doc_no : '' }}
+                </option>
             @endforeach
         </select>
-        <x-input-error for="sales_order_head_id" class="mt-2" />
+        <x-input-error for="sales_invoice_head_id" class="mt-2" />
     </div>
 
     <div>
@@ -69,6 +97,12 @@
         <x-input-error for="status" class="mt-2" />
     </div>
 </div>
+
+@if ($salesInvoices->isEmpty())
+    <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
+        Data Sales Invoice berstatus PAID belum tersedia. Selesaikan Sales Invoice terlebih dahulu sebelum membuat Data Penjualan.
+    </div>
+@endif
 
 <div class="mt-6">
     <div class="mb-2 flex items-center justify-between">
@@ -170,7 +204,9 @@
             const addRowButton = document.getElementById('add-row');
             const template = document.getElementById('detail-row-template');
             const customerSelect = document.getElementById('customer_id');
+            const salesInvoiceSelect = document.getElementById('sales_invoice_head_id');
             const salesPrices = @json($salesPrices);
+            const salesInvoiceMap = new Map(@json($salesInvoicesPayload).map((salesInvoice) => [String(salesInvoice.id), salesInvoice]));
 
             if (!detailBody || !addRowButton || !template || !customerSelect) {
                 return;
@@ -367,6 +403,60 @@
                 calculateRow(row);
             };
 
+            const clearRows = () => {
+                detailBody.innerHTML = '';
+                addRow();
+            };
+
+            const populateRowsFromSalesInvoice = (salesInvoiceId) => {
+                const selected = salesInvoiceMap.get(String(salesInvoiceId || ''));
+                const details = Array.isArray(selected?.details) ? selected.details : [];
+
+                if (selected?.customer_id) {
+                    if (customerSelect.tomselect) {
+                        customerSelect.tomselect.setValue(String(selected.customer_id), true);
+                    } else {
+                        customerSelect.value = String(selected.customer_id);
+                    }
+                }
+
+                if (!details.length) {
+                    clearRows();
+                    return;
+                }
+
+                detailBody.innerHTML = '';
+
+                details.forEach((detail) => {
+                    const fragment = template.content.cloneNode(true);
+                    detailBody.appendChild(fragment);
+                    const row = detailBody.lastElementChild;
+                    reindexRows();
+                    window.initTomSelectIn?.(row);
+
+                    const barangSelect = row.querySelector('.barang-select');
+                    const qtyInput = row.querySelector('.qty-input');
+
+                    if (barangSelect) {
+                        if (barangSelect.tomselect) {
+                            barangSelect.tomselect.setValue(String(detail.barang_id), true);
+                        } else {
+                            barangSelect.value = String(detail.barang_id);
+                        }
+                    }
+
+                    if (qtyInput) {
+                        qtyInput.value = Number(detail.qty || 0).toFixed(2);
+                    }
+
+                    refreshItemLabels(row);
+                    syncRowPrice(row);
+                    calculateRow(row);
+                });
+
+                reindexRows();
+            };
+
             const isDesktopInputMode = () => window.matchMedia('(min-width: 1024px)').matches;
 
             const getKeyboardFields = (row) => {
@@ -411,6 +501,9 @@
 
             addRowButton.addEventListener('click', addRow);
             customerSelect.addEventListener('change', () => applyCustomerPricingToAllRows(true));
+            salesInvoiceSelect?.addEventListener('change', () => {
+                populateRowsFromSalesInvoice(salesInvoiceSelect.value || '');
+            });
 
             detailBody.addEventListener('click', function (event) {
                 const button = event.target.closest('.remove-row');

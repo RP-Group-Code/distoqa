@@ -42,4 +42,9 @@ class WarehouseLoad extends Model
     {
         return $this->hasMany(WarehouseLoadDetail::class, 'load_barang_head_id');
     }
+
+    public function salesInvoices(): HasMany
+    {
+        return $this->hasMany(SalesInvoice::class, 'load_barang_head_id');
+    }
 }
