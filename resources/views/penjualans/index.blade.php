@@ -31,6 +31,10 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sales Invoice</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Detail</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total DPP</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Diskon</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total PPN</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Harga</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                             </tr>
                         </thead>
@@ -42,6 +46,10 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->salesInvoice?->doc_no ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->status }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->details_count }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $penjualan->total_dpp, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $penjualan->total_disc, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $penjualan->total_ppn, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $penjualan->grand_total, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
                                             @if ($penjualan->status !== 'post' || $canEditPosted)
@@ -58,7 +66,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data penjualan.</td>
+                                    <td colspan="10" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data penjualan.</td>
                                 </tr>
                             @endforelse
                         </tbody>

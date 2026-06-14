@@ -27,7 +27,10 @@ class SupplierController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('supplier', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
+
+        $validated['status'] = 'inactive';
 
         Supplier::create($validated);
 
@@ -44,6 +47,7 @@ class SupplierController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('supplier', 'kode')->ignore($supplier->id)],
             'nama' => ['required', 'string', 'max:255'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
 
         $supplier->update($validated);
@@ -62,5 +66,14 @@ class SupplierController extends Controller
 
             return redirect()->route('suppliers.index')->with('error', 'Supplier tidak bisa dihapus karena masih dipakai data lain.');
         }
+    }
+
+    public function toggleStatus(Supplier $supplier): RedirectResponse
+    {
+        $supplier->update([
+            'status' => $supplier->status === 'active' ? 'inactive' : 'active',
+        ]);
+
+        return redirect()->route('suppliers.index')->with('success', 'Status supplier berhasil diubah.');
     }
 }

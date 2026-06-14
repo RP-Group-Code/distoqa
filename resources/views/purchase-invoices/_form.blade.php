@@ -30,6 +30,29 @@
             'total' => 0,
         ]];
     }
+
+    $purchaseOrdersPayload = $purchaseOrders->map(function ($purchaseOrder) {
+        return [
+            'id' => $purchaseOrder->id,
+            'doc_no' => $purchaseOrder->doc_no,
+            'status' => $purchaseOrder->status,
+            'supplier_name' => $purchaseOrder->supplier?->nama,
+            'details' => $purchaseOrder->details->map(function ($detail) {
+                $qty = (float) $detail->qty;
+                $dpp = (float) $detail->dpp;
+
+                return [
+                    'barang_id' => (string) $detail->barang_id,
+                    'qty' => $qty,
+                    'unit_price' => $qty > 0 ? round($dpp / $qty, 2) : 0,
+                    'dpp' => $dpp,
+                    'ppn' => (float) ($detail->ppn ?? 11),
+                    'disc' => (float) ($detail->disc ?? 0),
+                    'total' => (float) ($detail->total ?? 0),
+                ];
+            })->values()->all(),
+        ];
+    });
 @endphp
 
 <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -40,20 +63,9 @@
     </div>
 
     <div>
-        <x-label for="supplier_id" value="Supplier" />
-        <select id="supplier_id" name="supplier_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih supplier" required>
-            <option value="">Pilih supplier</option>
-            @foreach ($suppliers as $supplier)
-                <option value="{{ $supplier->id }}" @selected((string) old('supplier_id', $purchaseInvoice->supplier_id ?? '') === (string) $supplier->id)>{{ $supplier->nama }}</option>
-            @endforeach
-        </select>
-        <x-input-error for="supplier_id" class="mt-2" />
-    </div>
-
-    <div>
         <x-label for="purchase_order_head_id" value="Purchase Order" />
-        <select id="purchase_order_head_id" name="purchase_order_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih purchase order">
-            <option value="">Tanpa Purchase Order</option>
+        <select id="purchase_order_head_id" name="purchase_order_head_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih purchase order" required>
+            <option value="">Pilih purchase order</option>
             @foreach ($purchaseOrders as $purchaseOrder)
                 <option value="{{ $purchaseOrder->id }}" @selected((string) old('purchase_order_head_id', $purchaseInvoice->purchase_order_head_id ?? '') === (string) $purchaseOrder->id)>{{ $purchaseOrder->doc_no }} - {{ $purchaseOrder->status }}</option>
             @endforeach
@@ -62,12 +74,24 @@
     </div>
 
     <div>
+        <x-label for="po_supplier_name" value="Supplier" />
+        <x-input id="po_supplier_name" type="text" class="mt-1 block w-full bg-gray-100" :value="''" readonly />
+    </div>
+
+    <div>
         <x-label for="status" value="Status" />
-        <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-            @foreach ($statusOptions as $statusOption)
-                <option value="{{ $statusOption }}" @selected(old('status', $purchaseInvoice->status ?? 'draft') === $statusOption)>{{ ucfirst($statusOption) }}</option>
-            @endforeach
-        </select>
+        @if (isset($purchaseInvoice))
+            <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                @foreach ($statusOptions as $statusOption)
+                    <option value="{{ $statusOption }}" @selected(old('status', $purchaseInvoice->status ?? 'draft') === $statusOption)>{{ ucfirst($statusOption) }}</option>
+                @endforeach
+            </select>
+        @else
+            <input type="hidden" name="status" value="draft">
+            <select id="status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
+                <option value="draft" selected>Draft</option>
+            </select>
+        @endif
         <x-input-error for="status" class="mt-2" />
     </div>
 </div>
@@ -198,8 +222,11 @@
             const detailBody = document.getElementById('detail-body');
             const addRowButton = document.getElementById('add-row');
             const template = document.getElementById('detail-row-template');
+            const purchaseOrderSelect = document.getElementById('purchase_order_head_id');
+            const supplierField = document.getElementById('po_supplier_name');
+            const purchaseOrders = new Map(@json($purchaseOrdersPayload).map((purchaseOrder) => [String(purchaseOrder.id), purchaseOrder]));
 
-            if (!detailBody || !addRowButton || !template) {
+            if (!detailBody || !addRowButton || !template || !purchaseOrderSelect || !supplierField) {
                 return;
             }
 
@@ -299,6 +326,134 @@
                 calculateRow(row);
             };
 
+            const syncSupplierField = () => {
+                const selectedPurchaseOrder = purchaseOrders.get(String(purchaseOrderSelect.value || ''));
+                supplierField.value = selectedPurchaseOrder?.supplier_name || '';
+            };
+
+            const setTomSelectValue = (element, value) => {
+                if (!element) {
+                    return;
+                }
+
+                if (element.tomselect && typeof element.tomselect.setValue === 'function') {
+                    element.tomselect.setValue(value, true);
+                    return;
+                }
+
+                element.value = value;
+                element.dispatchEvent(new Event('change', {
+                    bubbles: true
+                }));
+            };
+
+            const findMatchingHargaOption = (hargaSelect, barangId, unitPrice) => {
+                const normalizedUnitPrice = Number(unitPrice || 0);
+                const matchingOptions = Array.from(hargaSelect.options).filter((option) => {
+                    return option.value && String(option.dataset.barangId || '') === String(barangId);
+                });
+
+                if (!matchingOptions.length) {
+                    return '';
+                }
+
+                const exactMatch = matchingOptions.find((option) => {
+                    return Number(option.dataset.nominal || 0) === normalizedUnitPrice;
+                });
+
+                return exactMatch?.value || matchingOptions[0].value;
+            };
+
+            const fillRowFromPurchaseOrderDetail = (row, detail) => {
+                const barangSelect = row.querySelector('.barang-select');
+                const hargaSelect = row.querySelector('.harga-select');
+                const qtyInput = row.querySelector('.qty-input');
+                const ppnInput = row.querySelector('.ppn-input');
+                const discInput = row.querySelector('.disc-input');
+                const dppInput = row.querySelector('.dpp-input');
+                const unitPriceInput = row.querySelector('.unit-price-input');
+                const totalDisplay = row.querySelector('.total-display');
+
+                setTomSelectValue(barangSelect, String(detail.barang_id || ''));
+                filterHargaByBarang(row);
+
+                const matchingHargaValue = hargaSelect
+                    ? findMatchingHargaOption(hargaSelect, detail.barang_id, detail.unit_price)
+                    : '';
+
+                if (matchingHargaValue) {
+                    setTomSelectValue(hargaSelect, matchingHargaValue);
+                } else if (hargaSelect) {
+                    setTomSelectValue(hargaSelect, '');
+                }
+
+                if (qtyInput) {
+                    qtyInput.value = Number(detail.qty || 0).toFixed(2);
+                }
+
+                if (ppnInput) {
+                    ppnInput.value = Number(detail.ppn ?? 11).toFixed(2);
+                }
+
+                if (discInput) {
+                    discInput.value = Number(detail.disc ?? 0).toFixed(2);
+                }
+
+                if (!matchingHargaValue && unitPriceInput) {
+                    unitPriceInput.value = Number(detail.unit_price || 0).toFixed(2);
+                }
+
+                if (dppInput) {
+                    dppInput.value = Number(detail.dpp || 0).toFixed(2);
+                }
+
+                if (totalDisplay) {
+                    totalDisplay.value = formatNumber(Number(detail.total || 0));
+                }
+
+                calculateRow(row);
+            };
+
+            const ensureDetailRowsCount = (targetCount) => {
+                while (detailBody.querySelectorAll('tr').length < targetCount) {
+                    addRow();
+                }
+
+                while (detailBody.querySelectorAll('tr').length > targetCount && detailBody.querySelectorAll('tr').length > 1) {
+                    detailBody.lastElementChild?.remove();
+                }
+
+                reindexRows();
+            };
+
+            const syncDetailsFromPurchaseOrder = () => {
+                const selectedPurchaseOrder = purchaseOrders.get(String(purchaseOrderSelect.value || ''));
+                const details = selectedPurchaseOrder?.details || [];
+
+                if (!details.length) {
+                    ensureDetailRowsCount(1);
+                    const firstRow = detailBody.querySelector('tr');
+                    if (firstRow) {
+                        setTomSelectValue(firstRow.querySelector('.barang-select'), '');
+                        setTomSelectValue(firstRow.querySelector('.harga-select'), '');
+                        firstRow.querySelector('.qty-input').value = '1';
+                        firstRow.querySelector('.ppn-input').value = '11';
+                        firstRow.querySelector('.disc-input').value = '0';
+                        firstRow.querySelector('.dpp-input').value = '0.00';
+                        firstRow.querySelector('.unit-price-input').value = '0.00';
+                        firstRow.querySelector('.total-display').value = formatNumber(0);
+                        calculateRow(firstRow);
+                    }
+
+                    return;
+                }
+
+                ensureDetailRowsCount(details.length);
+                detailBody.querySelectorAll('tr').forEach((row, index) => {
+                    fillRowFromPurchaseOrderDetail(row, details[index]);
+                });
+            };
+
             const addRow = () => {
                 const fragment = template.content.cloneNode(true);
                 detailBody.appendChild(fragment);
@@ -351,6 +506,14 @@
             };
 
             addRowButton.addEventListener('click', addRow);
+            purchaseOrderSelect.addEventListener('change', function () {
+                syncSupplierField();
+                syncDetailsFromPurchaseOrder();
+            });
+            syncSupplierField();
+            @if (! isset($purchaseInvoice) && ! old())
+                syncDetailsFromPurchaseOrder();
+            @endif
 
             detailBody.addEventListener('click', function (event) {
                 const button = event.target.closest('.remove-row');

@@ -35,7 +35,10 @@ class WarehouseController extends Controller
             'kode' => ['required', 'string', 'max:100', Rule::unique('gudang', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
             'cabang_id' => ['nullable', 'exists:cabang,id'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
+
+        $validated['status'] = 'inactive';
 
         Warehouse::create($validated);
 
@@ -55,6 +58,7 @@ class WarehouseController extends Controller
             'kode' => ['required', 'string', 'max:100', Rule::unique('gudang', 'kode')->ignore($warehouse->id)],
             'nama' => ['required', 'string', 'max:255'],
             'cabang_id' => ['nullable', 'exists:cabang,id'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
 
         $warehouse->update($validated);
@@ -73,5 +77,14 @@ class WarehouseController extends Controller
 
             return redirect()->route('warehouses.index')->with('error', 'Gudang tidak bisa dihapus karena masih dipakai data lain.');
         }
+    }
+
+    public function toggleStatus(Warehouse $warehouse): RedirectResponse
+    {
+        $warehouse->update([
+            'status' => $warehouse->status === 'active' ? 'inactive' : 'active',
+        ]);
+
+        return redirect()->route('warehouses.index')->with('success', 'Status gudang berhasil diubah.');
     }
 }

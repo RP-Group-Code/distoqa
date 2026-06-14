@@ -15,7 +15,6 @@ class PurchaseInvoice extends Model
     protected $table = 'pembelian_invoice_head';
 
     protected $fillable = [
-        'supplier_id',
         'purchase_order_head_id',
         'doc_no',
         'status',
@@ -73,11 +72,6 @@ class PurchaseInvoice extends Model
     public function details(): HasMany
     {
         return $this->hasMany(PurchaseInvoiceDetail::class, 'pembelian_invoice_head_id');
-    }
-
-    public function supplier(): BelongsTo
-    {
-        return $this->belongsTo(Supplier::class, 'supplier_id');
     }
 
     public function purchaseOrder(): BelongsTo

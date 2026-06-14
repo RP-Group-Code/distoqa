@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DocumentNumberGenerator;
+use App\Support\StockMutationSync;
 use App\Models\Warehouse;
 use App\Models\WarehouseLoad;
 use Illuminate\Http\RedirectResponse;
@@ -63,6 +64,8 @@ class WarehouseLoadController extends Controller
             'details.*.qty' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
+
         $delivery = DB::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
             ->where('status', 'delivered')
@@ -97,6 +100,7 @@ class WarehouseLoadController extends Controller
 
             $warehouseLoad = WarehouseLoad::create($payload);
             $warehouseLoad->details()->createMany($normalizedDetails);
+            StockMutationSync::syncWarehouseLoad($warehouseLoad->fresh('details'));
         });
 
         return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil ditambahkan.');
@@ -125,6 +129,8 @@ class WarehouseLoadController extends Controller
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'min:0'],
         ]);
+
+        $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
 
         $delivery = DB::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
@@ -162,6 +168,8 @@ class WarehouseLoadController extends Controller
             if ($validated['status'] === 'loaded') {
                 $this->markDeliveriesAsPosted([$validated['delivery_head_id']]);
             }
+
+            StockMutationSync::syncWarehouseLoad($load_barang_gudang->fresh('details'));
         });
 
         return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil diubah.');
@@ -170,7 +178,10 @@ class WarehouseLoadController extends Controller
     public function destroy(WarehouseLoad $load_barang_gudang): RedirectResponse
     {
         try {
-            $load_barang_gudang->delete();
+            DB::transaction(function () use ($load_barang_gudang): void {
+                StockMutationSync::clearTransaction('warehouse_load', (int) $load_barang_gudang->id);
+                $load_barang_gudang->delete();
+            });
 
             return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil dihapus.');
         } catch (\Throwable $exception) {
@@ -202,6 +213,12 @@ class WarehouseLoadController extends Controller
             if ($validated['status'] === 'loaded') {
                 $this->markDeliveriesAsPosted($deliveryIds);
             }
+
+            WarehouseLoad::query()
+                ->whereIn('id', $validated['ids'])
+                ->with('details')
+                ->get()
+                ->each(fn (WarehouseLoad $warehouseLoad) => StockMutationSync::syncWarehouseLoad($warehouseLoad));
         });
 
         return redirect()
@@ -289,7 +306,10 @@ class WarehouseLoadController extends Controller
 
         return [
             'deliveries' => $deliveries,
-            'warehouses' => Warehouse::query()->orderBy('nama')->get(['id', 'nama']),
+            'warehouses' => Warehouse::query()
+                ->where('kode', 'like', 'GDG-LD%')
+                ->orderBy('kode')
+                ->get(['id', 'nama']),
             'cars' => DB::table('mobil')->orderBy('plat_nomor')->get(['id', 'plat_nomor', 'nama']),
             'statusOptions' => ['draft', 'pending', 'loaded', 'cancelled', 'post'],
         ];
@@ -319,6 +339,17 @@ class WarehouseLoadController extends Controller
         DB::table('delivery_head')
             ->whereIn('id', $ids)
             ->update(['status' => 'post']);
+    }
+
+    private function ensureLoadingWarehouse(int $warehouseId): void
+    {
+        $warehouseCode = Warehouse::query()->whereKey($warehouseId)->value('kode');
+
+        if (! str_starts_with((string) $warehouseCode, 'GDG-LD')) {
+            throw ValidationException::withMessages([
+                'gudang_id' => ['Load Gudang hanya boleh menggunakan gudang loading.'],
+            ]);
+        }
     }
 
     /**

@@ -31,6 +31,7 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">PIC</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
+                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-500">Toggle Status</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
@@ -42,7 +43,7 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $customer->owner_name ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $customer->kontak ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $customer->salesman?->nama ?: '-' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $customer->status ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $customer->status === 'active' ? 'Aktif' : 'Non-Aktif' }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
                                             <a href="{{ route('customers.edit', $customer) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
@@ -54,10 +55,18 @@
                                             </form>
                                         </div>
                                     </td>
+                                    <td class="px-4 py-3 text-sm text-right">
+                                        <form method="POST" action="{{ route('customers.toggle-status', $customer) }}">
+                                            @csrf
+                                            <button type="submit" class="relative inline-flex h-6 w-11 items-center rounded-full transition {{ $customer->status === 'active' ? 'bg-emerald-500' : 'bg-rose-500' }}" aria-label="Ubah status customer {{ $customer->nama }}">
+                                                <span class="inline-block h-4 w-4 rounded-full bg-white transition {{ $customer->status === 'active' ? 'translate-x-6' : 'translate-x-1' }}"></span>
+                                            </button>
+                                        </form>
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="8" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data customer.</td>
+                                    <td colspan="9" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data customer.</td>
                                 </tr>
                             @endforelse
                         </tbody>

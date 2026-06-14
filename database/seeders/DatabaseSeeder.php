@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
         $this->call(AdminUserSeeder::class);
         $this->call(RoleUserSeeder::class);
         $this->call(MasterDummyDataSeeder::class);
+        $this->call(DistributionStockCatalogSeeder::class);
 
         $user = User::query()->updateOrCreate(
             ['email' => 'test@example.com'],

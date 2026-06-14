@@ -25,7 +25,9 @@
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Kode</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Nama</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
+                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-500">Toggle Status</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
@@ -33,6 +35,7 @@
                                 <tr>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $supplier->kode }}</td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $supplier->nama }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $supplier->status === 'active' ? 'Aktif' : 'Non-Aktif' }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
                                             <a href="{{ route('suppliers.edit', $supplier) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
@@ -44,10 +47,18 @@
                                             </form>
                                         </div>
                                     </td>
+                                    <td class="px-4 py-3 text-sm text-right">
+                                        <form method="POST" action="{{ route('suppliers.toggle-status', $supplier) }}">
+                                            @csrf
+                                            <button type="submit" class="relative inline-flex h-6 w-11 items-center rounded-full transition {{ $supplier->status === 'active' ? 'bg-emerald-500' : 'bg-rose-500' }}" aria-label="Ubah status supplier {{ $supplier->nama }}">
+                                                <span class="inline-block h-4 w-4 rounded-full bg-white transition {{ $supplier->status === 'active' ? 'translate-x-6' : 'translate-x-1' }}"></span>
+                                            </button>
+                                        </form>
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="3" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data supplier.</td>
+                                    <td colspan="5" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data supplier.</td>
                                 </tr>
                             @endforelse
                         </tbody>

@@ -6,11 +6,12 @@ use App\Models\Item;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\PurchasePrice;
-use App\Models\Supplier;
 use App\Support\DocumentNumberGenerator;
+use App\Support\StockMutationSync;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -18,20 +19,40 @@ class PurchaseInvoiceController extends Controller
 {
     public function index(): View
     {
+        $detailTotals = DB::table('pembelian_invoice_detail')
+            ->selectRaw("
+                pembelian_invoice_head_id,
+                COUNT(*) as detail_rows,
+                COALESCE(SUM(dpp), 0) as total_dpp,
+                COALESCE(SUM(dpp * disc / 100), 0) as total_disc,
+                COALESCE(SUM((dpp - (dpp * disc / 100)) * ppn / 100), 0) as total_ppn,
+                COALESCE(SUM(total), 0) as grand_total
+            ")
+            ->groupBy('pembelian_invoice_head_id');
+
         $purchaseInvoices = PurchaseInvoice::query()
-            ->with(['supplier', 'purchaseOrder'])
-            ->withCount('details')
+            ->with(['purchaseOrder.supplier'])
+            ->leftJoinSub($detailTotals, 'detail_totals', function ($join) {
+                $join->on('detail_totals.pembelian_invoice_head_id', '=', 'pembelian_invoice_head.id');
+            })
+            ->select('pembelian_invoice_head.*')
+            ->selectRaw('COALESCE(detail_totals.detail_rows, 0) as details_count')
+            ->selectRaw('COALESCE(detail_totals.total_dpp, 0) as total_dpp')
+            ->selectRaw('COALESCE(detail_totals.total_disc, 0) as total_disc')
+            ->selectRaw('COALESCE(detail_totals.total_ppn, 0) as total_ppn')
+            ->selectRaw('COALESCE(detail_totals.grand_total, 0) as grand_total')
             ->latest()
             ->get();
+        $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
 
-        return view('purchase-invoices.index', compact('purchaseInvoices'));
+        return view('purchase-invoices.index', compact('purchaseInvoices', 'statusOptions'));
     }
 
     public function create(): View
     {
         return view('purchase-invoices.create', array_merge(
             ['docNo' => $this->generateDocNo()],
-            $this->formOptions()
+            $this->formOptions(null)
         ));
     }
 
@@ -42,10 +63,9 @@ class PurchaseInvoiceController extends Controller
 
         DB::transaction(function () use ($validated): void {
             $purchaseInvoice = PurchaseInvoice::create([
-                'supplier_id' => $validated['supplier_id'],
-                'purchase_order_head_id' => $validated['purchase_order_head_id'] ?? null,
+                'purchase_order_head_id' => $validated['purchase_order_head_id'],
                 'doc_no' => $this->generateDocNo(),
-                'status' => $validated['status'],
+                'status' => 'draft',
             ]);
 
             $details = collect($validated['details'])->map(function (array $detail): array {
@@ -60,6 +80,12 @@ class PurchaseInvoiceController extends Controller
             })->all();
 
             $purchaseInvoice->details()->createMany($details);
+
+            if (($validated['status'] ?? 'draft') === 'post') {
+                $this->markPurchaseOrdersAsPosted([$validated['purchase_order_head_id']]);
+            }
+
+            StockMutationSync::syncPurchaseInvoice($purchaseInvoice->fresh('details'));
         });
 
         return redirect()
@@ -74,7 +100,7 @@ class PurchaseInvoiceController extends Controller
                 'purchaseInvoice' => $purchaseInvoice->load('details'),
                 'docNo' => $purchaseInvoice->doc_no,
             ],
-            $this->formOptions()
+            $this->formOptions($purchaseInvoice->purchase_order_head_id)
         ));
     }
 
@@ -85,8 +111,7 @@ class PurchaseInvoiceController extends Controller
 
         DB::transaction(function () use ($purchaseInvoice, $validated): void {
             $purchaseInvoice->update([
-                'supplier_id' => $validated['supplier_id'],
-                'purchase_order_head_id' => $validated['purchase_order_head_id'] ?? null,
+                'purchase_order_head_id' => $validated['purchase_order_head_id'],
                 'status' => $validated['status'],
             ]);
 
@@ -104,6 +129,12 @@ class PurchaseInvoiceController extends Controller
             })->all();
 
             $purchaseInvoice->details()->createMany($details);
+
+            if ($validated['status'] === 'post') {
+                $this->markPurchaseOrdersAsPosted([$validated['purchase_order_head_id']]);
+            }
+
+            StockMutationSync::syncPurchaseInvoice($purchaseInvoice->fresh('details'));
         });
 
         return redirect()
@@ -128,12 +159,50 @@ class PurchaseInvoiceController extends Controller
         }
     }
 
+    public function bulkUpdateStatus(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:pembelian_invoice_head,id'],
+            'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
+        ]);
+
+        DB::transaction(function () use ($validated): void {
+            $purchaseOrderIds = PurchaseInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->pluck('purchase_order_head_id')
+                ->filter()
+                ->all();
+
+            PurchaseInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->update(['status' => $validated['status']]);
+
+            if ($validated['status'] === 'post') {
+                $this->markPurchaseOrdersAsPosted($purchaseOrderIds);
+            }
+
+            PurchaseInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->with('details')
+                ->get()
+                ->each(fn (PurchaseInvoice $purchaseInvoice) => StockMutationSync::syncPurchaseInvoice($purchaseInvoice));
+        });
+
+        return redirect()
+            ->route('purchase-invoices.index')
+            ->with('success', count($validated['ids']).' Invoice Pembelian berhasil diubah status.');
+    }
+
     protected function validatePurchaseInvoice(Request $request): array
     {
-        return $request->validate([
-            'supplier_id' => ['required', 'exists:supplier,id'],
-            'purchase_order_head_id' => ['nullable', 'exists:purchase_order_head,id'],
-            'status' => ['required', 'string', 'max:50'],
+        $validated = $request->validate([
+            'purchase_order_head_id' => [
+                'required',
+                Rule::exists('purchase_order_head', 'id')
+                    ->where(fn ($query) => $query->where('status', 'approved')->whereNull('deleted_at')),
+            ],
+            'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.hargabeli_id' => ['nullable', 'exists:harga_beli,id'],
@@ -142,6 +211,30 @@ class PurchaseInvoiceController extends Controller
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
+
+        $validated['details'] = $this->normalizeDetailsFromPurchaseOrder(
+            (int) $validated['purchase_order_head_id'],
+            $validated['details']
+        );
+        $validated['details'] = $this->applyPurchasePriceAmounts($validated['details']);
+
+        if (empty($validated['details'])) {
+            throw ValidationException::withMessages([
+                'purchase_order_head_id' => ['Purchase Order tidak memiliki detail barang untuk Invoice Pembelian.'],
+            ]);
+        }
+
+        $hasInvalidDetail = collect($validated['details'])->contains(
+            fn (array $detail) => (float) ($detail['qty'] ?? 0) <= 0
+        );
+
+        if ($hasInvalidDetail) {
+            throw ValidationException::withMessages([
+                'details' => ['Semua barang pada Purchase Order harus diisi qty invoice lebih dari 0.'],
+            ]);
+        }
+
+        return $validated;
     }
 
     protected function validatePriceAgainstItem(array $details): void
@@ -178,11 +271,18 @@ class PurchaseInvoiceController extends Controller
         }
     }
 
-    protected function formOptions(): array
+    protected function formOptions(?int $currentPurchaseOrderId): array
     {
         return [
-            'suppliers' => Supplier::query()->orderBy('nama')->get(['id', 'nama']),
             'purchaseOrders' => PurchaseOrder::query()
+                ->where(function ($query) use ($currentPurchaseOrderId) {
+                    $query->where('status', 'approved');
+
+                    if ($currentPurchaseOrderId) {
+                        $query->orWhere('id', $currentPurchaseOrderId);
+                    }
+                })
+                ->with(['supplier:id,nama', 'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id')])
                 ->orderByDesc('id')
                 ->get(['id', 'doc_no', 'supplier_id', 'status']),
             'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
@@ -195,5 +295,97 @@ class PurchaseInvoiceController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('pembelian_invoice_head', 'BINV', 'B');
+    }
+
+    /**
+     * @param array<int, int|string|null> $purchaseOrderIds
+     */
+    private function markPurchaseOrdersAsPosted(array $purchaseOrderIds): void
+    {
+        $ids = collect($purchaseOrderIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        PurchaseOrder::query()
+            ->whereIn('id', $ids)
+            ->update(['status' => 'post']);
+    }
+
+    /**
+     * @param array<int, array{barang_id:mixed, hargabeli_id?:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
+     * @return array<int, array{barang_id:int, hargabeli_id:mixed, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function normalizeDetailsFromPurchaseOrder(int $purchaseOrderId, array $details): array
+    {
+        $purchaseOrderDetails = DB::table('purchase_order_detail')
+            ->where('purchase_order_head_id', $purchaseOrderId)
+            ->select('barang_id', DB::raw('SUM(qty) as qty_po'))
+            ->groupBy('barang_id')
+            ->get();
+
+        $allowedBarangIds = $purchaseOrderDetails
+            ->pluck('barang_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $inputByBarang = collect($details)
+            ->keyBy(fn (array $detail) => (int) ($detail['barang_id'] ?? 0));
+
+        $normalized = [];
+        foreach ($allowedBarangIds as $barangId) {
+            $detail = $inputByBarang->get($barangId, []);
+            $normalized[] = [
+                'barang_id' => $barangId,
+                'hargabeli_id' => $detail['hargabeli_id'] ?? null,
+                'qty' => (float) ($detail['qty'] ?? 0),
+                'dpp' => (float) ($detail['dpp'] ?? 0),
+                'ppn' => (float) ($detail['ppn'] ?? 11),
+                'disc' => (float) ($detail['disc'] ?? 0),
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param array<int, array{barang_id:int, hargabeli_id:mixed, qty:float, dpp:float, ppn:float, disc:float}> $details
+     * @return array<int, array{barang_id:int, hargabeli_id:mixed, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function applyPurchasePriceAmounts(array $details): array
+    {
+        $priceIds = collect($details)
+            ->pluck('hargabeli_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($priceIds->isEmpty()) {
+            return $details;
+        }
+
+        $prices = PurchasePrice::query()
+            ->whereIn('id', $priceIds->all())
+            ->get(['id', 'nominal'])
+            ->keyBy('id');
+
+        return collect($details)->map(function (array $detail) use ($prices): array {
+            $price = $prices->get((int) ($detail['hargabeli_id'] ?? 0));
+
+            if (! $price) {
+                return $detail;
+            }
+
+            $detail['dpp'] = round((float) $detail['qty'] * (float) $price->nominal, 2);
+
+            return $detail;
+        })->all();
     }
 }

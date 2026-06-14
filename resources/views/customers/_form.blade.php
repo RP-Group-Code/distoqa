@@ -1,3 +1,7 @@
+@php
+    $editing = isset($customer);
+@endphp
+
 <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
     <div>
         <x-label for="kode" value="Kode Customer" />
@@ -67,15 +71,23 @@
         <x-input-error for="email" class="mt-2" />
     </div>
 
-    <div>
-        <x-label for="status" value="Status" />
-        <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-            @foreach (['active' => 'Active', 'inactive' => 'Inactive', 'blocked' => 'Blocked'] as $statusValue => $statusLabel)
-                <option value="{{ $statusValue }}" @selected(old('status', $customer->status ?? 'active') === $statusValue)>{{ $statusLabel }}</option>
-            @endforeach
-        </select>
-        <x-input-error for="status" class="mt-2" />
-    </div>
+    @if ($editing)
+        <div>
+            <x-label for="status" value="Status" />
+            <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                @foreach (['active' => 'Aktif', 'inactive' => 'Non-Aktif'] as $statusValue => $statusLabel)
+                    <option value="{{ $statusValue }}" @selected(old('status', $customer->status ?? 'inactive') === $statusValue)>{{ $statusLabel }}</option>
+                @endforeach
+            </select>
+            <x-input-error for="status" class="mt-2" />
+        </div>
+    @else
+        <input type="hidden" name="status" value="inactive">
+        <div>
+            <x-label value="Status" />
+            <x-input type="text" class="mt-1 block w-full bg-gray-50" value="Non-Aktif" readonly />
+        </div>
+    @endif
 
     <div class="md:col-span-3">
         <x-label for="alamat" value="Alamat" />

@@ -48,6 +48,10 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Customer</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Jumlah Item</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total DPP</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Diskon</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total PPN</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Harga</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Created At</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                             </tr>
@@ -62,6 +66,10 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesOrder->customer?->nama ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesOrder->status }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesOrder->details_count }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $salesOrder->total_dpp, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $salesOrder->total_disc, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $salesOrder->total_ppn, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $salesOrder->grand_total, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ optional($salesOrder->created_at)->format('Y-m-d H:i') }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
@@ -79,7 +87,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data sales order.</td>
+                                    <td colspan="11" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data sales order.</td>
                                 </tr>
                             @endforelse
                         </tbody>

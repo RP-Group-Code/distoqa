@@ -13,6 +13,10 @@ class SalesInvoiceItem extends Model
         'sales_invoice_head_id',
         'barang_id',
         'qty',
+        'dpp',
+        'ppn',
+        'disc',
+        'total',
     ];
 
     protected function casts(): array

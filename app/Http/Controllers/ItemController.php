@@ -41,6 +41,8 @@ class ItemController extends Controller
     {
         $validated = $this->validateItem($request);
 
+        $validated['status'] = 'active';
+
         Item::create($validated);
 
         return redirect()
@@ -95,6 +97,7 @@ class ItemController extends Controller
             'sku' => ['required', 'string', 'max:100', Rule::unique('barang', 'sku')->ignore($itemId)],
             'barcode' => ['nullable', 'string', 'max:100', Rule::unique('barang', 'barcode')->ignore($itemId)],
             'nama' => ['required', 'string', 'max:255'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
             'supplier_id' => ['nullable', 'exists:supplier,id'],
             'gudang_id' => ['nullable', 'exists:gudang,id'],
             'satuan_id' => ['nullable', 'exists:satuan,id'],
@@ -126,5 +129,16 @@ class ItemController extends Controller
             'itemTypes' => DB::table('jenis_barang')->orderBy('nama')->get(),
             'itemGroups' => DB::table('group_barang')->orderBy('nama')->get(),
         ];
+    }
+
+    public function toggleStatus(Item $item)
+    {
+        $item->update([
+            'status' => $item->status === 'active' ? 'inactive' : 'active',
+        ]);
+
+        return redirect()
+            ->route('items.index')
+            ->with('success', 'Status barang berhasil diubah.');
     }
 }

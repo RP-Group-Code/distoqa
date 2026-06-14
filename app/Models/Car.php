@@ -16,6 +16,7 @@ class Car extends Model
         'jenis_mobil_id',
         'plat_nomor',
         'nama',
+        'status',
     ];
 
     public function carType(): BelongsTo
@@ -23,4 +24,3 @@ class Car extends Model
         return $this->belongsTo(CarType::class, 'jenis_mobil_id');
     }
 }
-

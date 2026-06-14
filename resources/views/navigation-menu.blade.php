@@ -56,6 +56,8 @@
                     request()->routeIs('good-stocks.*') ||
                     request()->routeIs('bad-stocks.*') ||
                     request()->routeIs('return-stocks.*') ||
+                    request()->routeIs('stocks.*') ||
+                    request()->routeIs('stock-movements.*') ||
                     request()->routeIs('warehouse-loads.*') ||
                     request()->routeIs('deliveries.*');
                 $mobilMenuActive = request()->routeIs('cars.*') || request()->routeIs('car-types.*');
@@ -70,14 +72,49 @@
                     request()->routeIs('sales-prices.*');
             @endphp
 
-            <nav class="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+            <nav
+                x-data="{
+                    query: '',
+                    normalize(value) {
+                        return String(value || '').toLowerCase().trim();
+                    },
+                    hasQuery() {
+                        return this.normalize(this.query) !== '';
+                    },
+                    matches(labels) {
+                        const keyword = this.normalize(this.query);
+
+                        if (!keyword) {
+                            return true;
+                        }
+
+                        return labels.some((label) => this.normalize(label).includes(keyword));
+                    },
+                }"
+                class="flex-1 space-y-4 overflow-y-auto px-3 py-4"
+            >
                 <div>
-                    <p class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Main Menu</p>
+                    <label for="sidebar-menu-search" class="sr-only">Cari menu</label>
+                    <div class="relative px-3">
+                        <span class="pointer-events-none absolute inset-y-0 left-6 flex items-center text-slate-500">
+                            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="7"></circle>
+                                <path stroke-linecap="round" d="m20 20-3.5-3.5"></path>
+                            </svg>
+                        </span>
+                        <input
+                            id="sidebar-menu-search"
+                            x-model.debounce.150ms="query"
+                            type="search"
+                            placeholder="Cari menu..."
+                            class="w-full rounded-lg border border-slate-700 bg-slate-800 py-2 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        >
+                    </div>
                 </div>
 
                 <ul class="space-y-1">
                     @if ($hasEnabledTwoFactor)
-                        <li>
+                        <li x-show="matches(['Dashboard'])">
                             <a href="{{ route('dashboard') }}"
                                 class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('dashboard') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                                 <span>Dashboard</span>
@@ -86,7 +123,11 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $isAdmin)
-                        <li x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman'])"
+                            x-effect="if (hasQuery()) { open = matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $supplierMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -98,25 +139,25 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Supplier'])">
                                     <a href="{{ route('suppliers.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('suppliers.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Supplier</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Group Customer'])">
                                     <a href="{{ route('group-customers.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('group-customers.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Group Customer</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Customer'])">
                                     <a href="{{ route('customers.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('customers.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Customer</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Salesman'])">
                                     <a href="{{ route('salesmen.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('salesmen.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Salesman</span>
@@ -124,7 +165,11 @@
                                 </li>
                             </ul>
                         </li>
-                        <li x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang'])"
+                            x-effect="if (hasQuery()) { open = matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $barangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -136,25 +181,25 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Data Barang'])">
                                     <a href="{{ route('items.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('items.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Data Barang</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Group Barang'])">
                                     <a href="{{ route('item-groups.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('item-groups.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Group Barang</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Jenis Barang'])">
                                     <a href="{{ route('item-types.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('item-types.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Jenis Barang</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Satuan Barang'])">
                                     <a href="{{ route('units.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('units.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Satuan Barang</span>
@@ -166,7 +211,11 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Harga Beli'])"
+                            x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Harga Beli']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $pembelianMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -178,19 +227,19 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Purchase Order'])">
                                     <a href="{{ route('purchase-orders.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Purchase Order</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Invoice Pembelian'])">
                                     <a href="{{ route('purchase-invoices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-invoices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Invoice Pembelian</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Harga Beli'])">
                                     <a href="{{ route('purchase-prices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-prices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Harga Beli</span>
@@ -201,7 +250,11 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessOperations)
-                        <li x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Mobil', 'Data Mobil', 'Jenis Mobil'])"
+                            x-effect="if (hasQuery()) { open = matches(['Mobil', 'Data Mobil', 'Jenis Mobil']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $mobilMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -213,13 +266,13 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Data Mobil'])">
                                     <a href="{{ route('cars.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('cars.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Data Mobil</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Jenis Mobil'])">
                                     <a href="{{ route('car-types.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('car-types.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Jenis Mobil</span>
@@ -230,7 +283,11 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && ($canAccessOperations || $canAccessLoadAndDelivery))
-                        <li x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order'])"
+                            x-effect="if (hasQuery()) { open = matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $gudangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -243,25 +300,25 @@
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 @if ($canAccessOperations)
-                                    <li>
+                                    <li x-show="matches(['Master Gudang'])">
                                         <a href="{{ route('warehouses.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('warehouses.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Master Gudang</span>
                                         </a>
                                     </li>
-                                    <li>
+                                    <li x-show="matches(['Good Stok'])">
                                         <a href="{{ route('good-stocks.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('good-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Good Stok</span>
                                         </a>
                                     </li>
-                                    <li>
+                                    <li x-show="matches(['Bad Stok'])">
                                         <a href="{{ route('bad-stocks.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('bad-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Bad Stok</span>
                                         </a>
                                     </li>
-                                    <li>
+                                    <li x-show="matches(['Retur Stock'])">
                                         <a href="{{ route('return-stocks.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('return-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Retur Stock</span>
@@ -269,13 +326,27 @@
                                     </li>
                                 @endif
                                 @if ($canAccessLoadAndDelivery)
-                                    <li>
+                                    <li x-show="matches(['Saldo Stok'])">
+                                        <a href="{{ route('stocks.index') }}"
+                                            class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                            <span>Saldo Stok</span>
+                                        </a>
+                                    </li>
+                                    <li x-show="matches(['Stok Kartu'])">
+                                        <a href="{{ route('stock-movements.index') }}"
+                                            class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('stock-movements.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                            <span>Stok Kartu</span>
+                                        </a>
+                                    </li>
+                                @endif
+                                @if ($canAccessLoadAndDelivery)
+                                    <li x-show="matches(['Load Gudang Barang'])">
                                         <a href="{{ route('warehouse-loads.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('warehouse-loads.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Load Gudang Barang</span>
                                         </a>
                                     </li>
-                                    <li>
+                                    <li x-show="matches(['Delivery Order'])">
                                         <a href="{{ route('deliveries.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('deliveries.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Delivery Order</span>
@@ -287,7 +358,11 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual'])"
+                            x-effect="if (hasQuery()) { open = matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $penjualanMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -299,25 +374,25 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Sales Order'])">
                                     <a href="{{ route('sales-orders.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Sales Order</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Sales Invoice'])">
                                     <a href="{{ route('sales-invoices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-invoices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Sales Invoice</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Data Penjualan'])">
                                     <a href="{{ route('penjualans.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('penjualans.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Data Penjualan</span>
                                     </a>
                                 </li>
-                                <li>
+                                <li x-show="matches(['Harga Jual'])">
                                     <a href="{{ route('sales-prices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-prices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Harga Jual</span>
@@ -326,7 +401,11 @@
                             </ul>
                         </li>
                     @endif
-                    <li x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }">
+                    <li
+                        x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }"
+                        x-show="matches(['Profile', 'Settings', 'Two Factor Setup'])"
+                        x-effect="if (hasQuery()) { open = matches(['Profile', 'Settings', 'Two Factor Setup']) }"
+                    >
                         <button type="button"
                             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $profileMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                             @click="open = !open">
@@ -338,13 +417,13 @@
                         </button>
 
                         <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                            <li>
+                            <li x-show="matches(['Settings'])">
                                 <a href="{{ route('profile.show') }}"
                                     class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('profile.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                     <span>Settings</span>
                                 </a>
                             </li>
-                            <li>
+                            <li x-show="matches(['Two Factor Setup'])">
                                 <a href="{{ route('twofactor.setup') }}" target="_blank" rel="noopener noreferrer"
                                     class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('twofactor.setup', 'twofactor.setup.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                     <span>Two Factor Setup</span>
@@ -358,7 +437,11 @@
                             Laravel\Jetstream\Jetstream::hasTeamFeatures() &&
                             $currentTeam &&
                             $authUser?->isPowerAdmin())
-                        <li x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }">
+                        <li
+                            x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Teams', 'Settings', 'Create Teams'])"
+                            x-effect="if (hasQuery()) { open = matches(['Teams', 'Settings', 'Create Teams']) }"
+                        >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $teamsMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -370,14 +453,14 @@
                             </button>
 
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li>
+                                <li x-show="matches(['Settings'])">
                                     <a href="{{ route('teams.show', $currentTeam->id) }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.show') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Settings</span>
                                     </a>
                                 </li>
                                 @if ($authUser?->isPowerAdmin())
-                                    <li>
+                                    <li x-show="matches(['Create Teams'])">
                                         <a href="{{ route('teams.create') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Create Teams</span>
@@ -397,6 +480,7 @@
                         </li>
                     @endif
                 </ul>
+
             </nav>
 
             <div class="border-t border-slate-800 p-4">

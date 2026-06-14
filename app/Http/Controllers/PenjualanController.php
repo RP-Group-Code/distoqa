@@ -19,9 +19,28 @@ class PenjualanController extends Controller
 {
     public function index(): View
     {
+        $detailTotals = DB::table('penjualan_detail')
+            ->selectRaw("
+                penjualan_head_id,
+                COUNT(*) as detail_rows,
+                COALESCE(SUM(dpp), 0) as total_dpp,
+                COALESCE(SUM(dpp * disc / 100), 0) as total_disc,
+                COALESCE(SUM((dpp - (dpp * disc / 100)) * ppn / 100), 0) as total_ppn,
+                COALESCE(SUM(total), 0) as grand_total
+            ")
+            ->groupBy('penjualan_head_id');
+
         $penjualans = Penjualan::query()
             ->with(['customer', 'salesInvoice'])
-            ->withCount('details')
+            ->leftJoinSub($detailTotals, 'detail_totals', function ($join) {
+                $join->on('detail_totals.penjualan_head_id', '=', 'penjualan_head.id');
+            })
+            ->select('penjualan_head.*')
+            ->selectRaw('COALESCE(detail_totals.detail_rows, 0) as details_count')
+            ->selectRaw('COALESCE(detail_totals.total_dpp, 0) as total_dpp')
+            ->selectRaw('COALESCE(detail_totals.total_disc, 0) as total_disc')
+            ->selectRaw('COALESCE(detail_totals.total_ppn, 0) as total_ppn')
+            ->selectRaw('COALESCE(detail_totals.grand_total, 0) as grand_total')
             ->latest()
             ->get();
 

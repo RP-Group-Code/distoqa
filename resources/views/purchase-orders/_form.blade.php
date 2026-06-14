@@ -1,5 +1,11 @@
 @php
     $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
+    $selectedSupplierId = (string) old('supplier_id', $purchaseOrder->supplier_id ?? '');
+    $itemsPayload = $items->map(fn ($item) => [
+        'id' => (string) $item->id,
+        'supplier_id' => (string) ($item->supplier_id ?? ''),
+        'label' => $item->nama.($item->sku ? ' ('.$item->sku.')' : ''),
+    ]);
 
     $detailRows = old('details');
 
@@ -50,11 +56,18 @@
 
     <div>
         <x-label for="status" value="Status" />
-        <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-            @foreach ($statusOptions as $statusOption)
-                <option value="{{ $statusOption }}" @selected(old('status', $purchaseOrder->status ?? 'draft') === $statusOption)>{{ ucfirst($statusOption) }}</option>
-            @endforeach
-        </select>
+        @if (isset($purchaseOrder))
+            <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                @foreach ($statusOptions as $statusOption)
+                    <option value="{{ $statusOption }}" @selected(old('status', $purchaseOrder->status ?? 'draft') === $statusOption)>{{ ucfirst($statusOption) }}</option>
+                @endforeach
+            </select>
+        @else
+            <input type="hidden" name="status" value="draft">
+            <select id="status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
+                <option value="draft" selected>Draft</option>
+            </select>
+        @endif
         <x-input-error for="status" class="mt-2" />
     </div>
 </div>
@@ -86,7 +99,7 @@
                             <select name="details[{{ $index }}][barang_id]" data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                                 <option value="">Pilih barang</option>
                                 @foreach ($items as $item)
-                                    <option value="{{ $item->id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}" @selected((string) ($detail['barang_id'] ?? '') === (string) $item->id)>{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
+                                    <option value="{{ $item->id }}" data-supplier-id="{{ $item->supplier_id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}" @selected((string) ($detail['barang_id'] ?? '') === (string) $item->id)>{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                                 @endforeach
                             </select>
                         </td>
@@ -124,7 +137,7 @@
             <select data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                 <option value="">Pilih barang</option>
                 @foreach ($items as $item)
-                    <option value="{{ $item->id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}">{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
+                    <option value="{{ $item->id }}" data-supplier-id="{{ $item->supplier_id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}">{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                 @endforeach
             </select>
         </td>
@@ -159,8 +172,10 @@
             const addRowButton = document.getElementById('add-row');
             const template = document.getElementById('detail-row-template');
             const purchasePrices = @json($purchasePrices);
+            const supplierSelect = document.getElementById('supplier_id');
+            const items = @json($itemsPayload);
 
-            if (!detailBody || !addRowButton || !template) {
+            if (!detailBody || !addRowButton || !template || !supplierSelect) {
                 return;
             }
 
@@ -186,6 +201,46 @@
                         field.name = `details[${index}][${field.dataset.field}]`;
                     });
                 });
+            };
+
+            const syncItemOptionsBySupplier = (row) => {
+                const currentSupplierId = String(supplierSelect.value || '');
+                const itemSelect = row.querySelector('.barang-select');
+
+                if (!itemSelect) {
+                    return;
+                }
+
+                const currentValue = String(itemSelect.value || '');
+                const availableItems = currentSupplierId === ''
+                    ? []
+                    : items.filter((item) => item.supplier_id === currentSupplierId);
+                const selectedStillValid = availableItems.some((item) => item.id === currentValue);
+
+                if (itemSelect.tomselect) {
+                    itemSelect.tomselect.destroy();
+                    delete itemSelect.tomselect;
+                }
+
+                itemSelect.innerHTML = '';
+
+                const placeholderOption = new Option(
+                    currentSupplierId === '' ? 'Pilih supplier terlebih dahulu' : 'Pilih barang',
+                    ''
+                );
+                itemSelect.add(placeholderOption);
+
+                availableItems.forEach((item) => {
+                    itemSelect.add(new Option(item.label, item.id));
+                });
+
+                if (selectedStillValid) {
+                    itemSelect.value = currentValue;
+                }
+
+                itemSelect.dataset.tomReady = '0';
+                itemSelect.disabled = currentSupplierId === '';
+                window.initTomSelectIn?.(row);
             };
 
             const refreshItemLabels = (row) => {
@@ -234,6 +289,7 @@
 
             const applyPricingToAllRows = () => {
                 detailBody.querySelectorAll('tr').forEach((row) => {
+                    syncItemOptionsBySupplier(row);
                     refreshItemLabels(row);
                     syncRowPrice(row);
                     calculateRow(row);
@@ -246,6 +302,7 @@
                 const row = detailBody.lastElementChild;
                 reindexRows();
                 window.initTomSelectIn?.(row);
+                syncItemOptionsBySupplier(row);
                 refreshItemLabels(row);
                 syncRowPrice(row);
                 calculateRow(row);
@@ -294,6 +351,10 @@
             };
 
             addRowButton.addEventListener('click', addRow);
+            supplierSelect.addEventListener('change', applyPricingToAllRows);
+            if (!supplierSelect.value && '{{ $selectedSupplierId }}') {
+                supplierSelect.value = '{{ $selectedSupplierId }}';
+            }
 
             detailBody.addEventListener('click', function (event) {
                 const button = event.target.closest('.remove-row');

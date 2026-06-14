@@ -13,6 +13,10 @@ class SalesOrderItem extends Model
         'sales_order_head_id',
         'barang_id',
         'qty',
+        'dpp',
+        'ppn',
+        'disc',
+        'total',
     ];
 
     protected function casts(): array

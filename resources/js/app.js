@@ -1,6 +1,12 @@
 import './bootstrap';
+import Swal from 'sweetalert2';
+import 'sweetalert2/dist/sweetalert2.min.css';
 import TomSelect from 'tom-select';
 import 'tom-select/dist/css/tom-select.css';
+import dataTablesScriptUrl from '../../vendor/DataTables/datatables.js?url';
+import '../../vendor/DataTables/datatables.css';
+
+window.Swal = Swal;
 
 const CRUD_KEYWORDS = {
     create: ['create', 'tambah', 'simpan', 'add', 'store', 'buat'],
@@ -188,6 +194,192 @@ function initTomSelectIn(root = document) {
 
 window.initTomSelectIn = initTomSelectIn;
 
+function getDataTableTitle(table) {
+    const title = table.dataset.datatableTitle;
+    if (title) {
+        return title;
+    }
+
+    return document.querySelector('h1')?.textContent?.trim() || document.title || 'Data';
+}
+
+function removePlaceholderRows(table) {
+    const columnCount = table.tHead?.rows?.[0]?.cells?.length || 0;
+    const rows = Array.from(table.tBodies?.[0]?.rows || []);
+
+    rows.forEach((row) => {
+        if (row.cells.length === 1 && row.cells[0].colSpan >= columnCount) {
+            row.remove();
+        }
+    });
+}
+
+function hasFormFields(table) {
+    return Boolean(table.closest('form'));
+}
+
+function actionColumnTargets(table) {
+    return Array.from(table.tHead?.rows?.[0]?.cells || [])
+        .map((cell, index) => {
+            const label = normalizeText(cell.textContent);
+
+            return ['action', 'aksi'].includes(label) ? index : null;
+        })
+        .filter((index) => index !== null);
+}
+
+function buildDataTableOptions(table) {
+    const isFormTable = hasFormFields(table);
+    const exportTitle = getDataTableTitle(table);
+    const blockedColumns = actionColumnTargets(table);
+    const exportOptions = blockedColumns.length
+        ? {
+            columns(index) {
+                return !blockedColumns.includes(index);
+            },
+        }
+        : {};
+
+    const options = {
+        responsive: true,
+        pageLength: Number(table.dataset.pageLength || 10),
+        lengthMenu: [10, 25, 50, 100],
+        order: [],
+        searching: true,
+        paging: true,
+        info: true,
+        columnDefs: blockedColumns.length
+            ? [
+                {
+                    targets: blockedColumns,
+                    orderable: false,
+                    searchable: false,
+                },
+            ]
+            : [],
+        language: {
+            search: 'Cari:',
+            lengthMenu: 'Tampil _MENU_ data',
+            info: 'Menampilkan _START_ sampai _END_ dari _TOTAL_ data',
+            infoEmpty: 'Belum ada data',
+            emptyTable: table.dataset.emptyMessage || 'Belum ada data',
+            zeroRecords: 'Data tidak ditemukan',
+            paginate: {
+                first: 'Awal',
+                last: 'Akhir',
+                next: 'Berikutnya',
+                previous: 'Sebelumnya',
+            },
+        },
+    };
+
+    if (isFormTable) {
+        return {
+            ...options,
+            paging: false,
+            info: false,
+            ordering: false,
+            layout: {
+                topStart: null,
+                topEnd: 'search',
+                bottomStart: null,
+                bottomEnd: null,
+            },
+        };
+    }
+
+    return {
+        ...options,
+        layout: {
+            topStart: {
+                buttons: [
+                    {
+                        extend: 'collection',
+                        text: 'Download',
+                        autoClose: true,
+                        className: 'dt-export-collection',
+                        buttons: [
+                            {
+                                extend: 'csvHtml5',
+                                text: 'CSV',
+                                title: exportTitle,
+                                exportOptions,
+                            },
+                            {
+                                extend: 'excelHtml5',
+                                text: 'Excel',
+                                title: exportTitle,
+                                exportOptions,
+                            },
+                            {
+                                extend: 'pdfHtml5',
+                                text: 'PDF',
+                                title: exportTitle,
+                                orientation: 'landscape',
+                                pageSize: 'A4',
+                                exportOptions,
+                            },
+                        ],
+                    },
+                ],
+            },
+            topEnd: 'search',
+            bottomStart: 'info',
+            bottomEnd: 'paging',
+        },
+    };
+}
+
+function initDistoqaDataTables(root = document) {
+    if (!window.DataTable) {
+        return;
+    }
+
+    const container = root instanceof Element || root instanceof Document ? root : document;
+    const tables = container.querySelectorAll('table:not([data-datatable="false"])');
+
+    tables.forEach((table) => {
+        if (table.dataset.datatableReady === '1' || window.DataTable.isDataTable(table)) {
+            return;
+        }
+
+        removePlaceholderRows(table);
+        table.classList.add('distoqa-datatable');
+        table.dataset.datatableReady = '1';
+
+        new window.DataTable(table, buildDataTableOptions(table));
+    });
+}
+
+window.initDistoqaDataTables = initDistoqaDataTables;
+
+function loadDataTablesBundle() {
+    return new Promise((resolve, reject) => {
+        if (window.DataTable) {
+            resolve();
+            return;
+        }
+
+        const existing = document.querySelector('script[data-datatable-bundle="1"]');
+        if (existing) {
+            existing.addEventListener('load', resolve, { once: true });
+            existing.addEventListener('error', reject, { once: true });
+            return;
+        }
+
+        const script = document.createElement('script');
+        script.src = dataTablesScriptUrl;
+        script.async = true;
+        script.dataset.datatableBundle = '1';
+        script.addEventListener('load', resolve, { once: true });
+        script.addEventListener('error', reject, { once: true });
+        document.head.appendChild(script);
+    });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     initTomSelectIn(document);
+    loadDataTablesBundle()
+        .then(() => initDistoqaDataTables(document))
+        .catch(() => {});
 });

@@ -34,7 +34,10 @@ class CarController extends Controller
             'jenis_mobil_id' => ['nullable', 'exists:jenis_mobil,id'],
             'plat_nomor' => ['required', 'string', 'max:100', Rule::unique('mobil', 'plat_nomor')],
             'nama' => ['nullable', 'string', 'max:255'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
+
+        $validated['status'] = 'active';
 
         Car::create($validated);
 
@@ -55,6 +58,7 @@ class CarController extends Controller
             'jenis_mobil_id' => ['nullable', 'exists:jenis_mobil,id'],
             'plat_nomor' => ['required', 'string', 'max:100', Rule::unique('mobil', 'plat_nomor')->ignore($car->id)],
             'nama' => ['nullable', 'string', 'max:255'],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
 
         $car->update($validated);
@@ -74,5 +78,13 @@ class CarController extends Controller
             return redirect()->route('cars.index')->with('error', 'Data mobil tidak bisa dihapus karena masih dipakai data lain.');
         }
     }
-}
 
+    public function toggleStatus(Car $car): RedirectResponse
+    {
+        $car->update([
+            'status' => $car->status === 'active' ? 'inactive' : 'active',
+        ]);
+
+        return redirect()->route('cars.index')->with('success', 'Status mobil berhasil diubah.');
+    }
+}

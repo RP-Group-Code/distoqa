@@ -16,6 +16,7 @@ class Warehouse extends Model
         'kode',
         'nama',
         'cabang_id',
+        'status',
     ];
 
     public function items(): HasMany

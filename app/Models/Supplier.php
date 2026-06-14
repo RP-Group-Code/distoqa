@@ -15,6 +15,7 @@ class Supplier extends Model
     protected $fillable = [
         'kode',
         'nama',
+        'status',
     ];
 
     public function items(): HasMany

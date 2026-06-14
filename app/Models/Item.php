@@ -30,6 +30,7 @@ class Item extends Model
         'sku',
         'barcode',
         'nama',
+        'status',
         'kdUser',
     ];
 
@@ -50,6 +51,24 @@ class Item extends Model
         static::creating(function (self $item): void {
             if (! $item->kdUser && Auth::check()) {
                 $item->kdUser = Auth::id();
+            }
+        });
+
+        static::created(function (self $item): void {
+            $warehouseIds = Warehouse::query()->pluck('id');
+
+            foreach ($warehouseIds as $warehouseId) {
+                Stock::query()->firstOrCreate(
+                    [
+                        'barang_id' => $item->id,
+                        'gudang_id' => $warehouseId,
+                    ],
+                    [
+                        'qty_available' => 0,
+                        'qty_reserved' => 0,
+                        'qty_damaged' => 0,
+                    ]
+                );
             }
         });
     }

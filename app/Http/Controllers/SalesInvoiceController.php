@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Item;
+use App\Models\Penjualan;
 use App\Models\SalesInvoice;
 use App\Models\SalesPrice;
 use App\Models\WarehouseLoad;
 use App\Support\DocumentNumberGenerator;
+use App\Support\StockMutationSync;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,9 +22,28 @@ class SalesInvoiceController extends Controller
 {
     public function index(): View
     {
+        $detailTotals = DB::table('sales_invoice_detail')
+            ->selectRaw("
+                sales_invoice_head_id,
+                COUNT(*) as detail_rows,
+                COALESCE(SUM(dpp), 0) as total_dpp,
+                COALESCE(SUM(dpp * disc / 100), 0) as total_disc,
+                COALESCE(SUM((dpp - (dpp * disc / 100)) * ppn / 100), 0) as total_ppn,
+                COALESCE(SUM(total), 0) as grand_total
+            ")
+            ->groupBy('sales_invoice_head_id');
+
         $salesInvoices = SalesInvoice::query()
             ->with(['customer', 'warehouseLoad'])
-            ->withCount('details')
+            ->leftJoinSub($detailTotals, 'detail_totals', function ($join) {
+                $join->on('detail_totals.sales_invoice_head_id', '=', 'sales_invoice_head.id');
+            })
+            ->select('sales_invoice_head.*')
+            ->selectRaw('COALESCE(detail_totals.detail_rows, 0) as details_count')
+            ->selectRaw('COALESCE(detail_totals.total_dpp, 0) as total_dpp')
+            ->selectRaw('COALESCE(detail_totals.total_disc, 0) as total_disc')
+            ->selectRaw('COALESCE(detail_totals.total_ppn, 0) as total_ppn')
+            ->selectRaw('COALESCE(detail_totals.grand_total, 0) as grand_total')
             ->latest()
             ->get();
         $paymentStatusOptions = ['draft', 'unpaid', 'partial_paid', 'paid', 'overdue', 'cancelled', 'post'];
@@ -60,6 +82,9 @@ class SalesInvoiceController extends Controller
             })->all();
 
             $salesInvoice->details()->createMany($details);
+            StockMutationSync::syncSalesInvoice($salesInvoice->fresh(['details', 'warehouseLoad']));
+
+            $this->syncFinalSalesFromInvoices([$salesInvoice->id]);
         });
 
         return redirect()
@@ -102,10 +127,13 @@ class SalesInvoiceController extends Controller
             })->all();
 
             $salesInvoice->details()->createMany($details);
+            StockMutationSync::syncSalesInvoice($salesInvoice->fresh(['details', 'warehouseLoad']));
 
             if ($validated['payment_status'] === 'paid') {
                 $this->markWarehouseLoadsAsPosted([$validated['load_barang_head_id']]);
             }
+
+            $this->syncFinalSalesFromInvoices([$salesInvoice->id]);
         });
 
         return redirect()
@@ -116,7 +144,10 @@ class SalesInvoiceController extends Controller
     public function destroy(SalesInvoice $salesInvoice): RedirectResponse
     {
         try {
-            $salesInvoice->delete();
+            DB::transaction(function () use ($salesInvoice): void {
+                StockMutationSync::clearTransaction('sales_invoice', (int) $salesInvoice->id);
+                $salesInvoice->delete();
+            });
 
             return redirect()
                 ->route('sales-invoices.index')
@@ -152,6 +183,14 @@ class SalesInvoiceController extends Controller
             if ($validated['payment_status'] === 'paid') {
                 $this->markWarehouseLoadsAsPosted($warehouseLoadIds);
             }
+
+            SalesInvoice::query()
+                ->whereIn('id', $validated['ids'])
+                ->with(['details', 'warehouseLoad'])
+                ->get()
+                ->each(fn (SalesInvoice $salesInvoice) => StockMutationSync::syncSalesInvoice($salesInvoice));
+
+            $this->syncFinalSalesFromInvoices($validated['ids']);
         });
 
         return redirect()
@@ -179,6 +218,10 @@ class SalesInvoiceController extends Controller
 
         $validated['details'] = $this->normalizeDetailsFromWarehouseLoad(
             (int) $validated['load_barang_head_id'],
+            $validated['details']
+        );
+        $validated['details'] = $this->applySalesPriceAmounts(
+            (int) $validated['customer_id'],
             $validated['details']
         );
 
@@ -231,6 +274,70 @@ class SalesInvoiceController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('sales_invoice_head', 'SINV', 'J');
+    }
+
+    /**
+     * @param array<int, int|string|null> $salesInvoiceIds
+     */
+    private function syncFinalSalesFromInvoices(array $salesInvoiceIds): void
+    {
+        $ids = collect($salesInvoiceIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        SalesInvoice::query()
+            ->with([
+                'warehouseLoad.delivery.salesOrder:id,customer_id',
+                'details:id,sales_invoice_head_id,barang_id,qty,dpp,ppn,disc',
+            ])
+            ->whereIn('id', $ids)
+            ->whereIn('payment_status', ['paid', 'partial_paid'])
+            ->get()
+            ->each(function (SalesInvoice $salesInvoice): void {
+                $salesOrderId = $salesInvoice->warehouseLoad?->delivery?->salesOrder?->id;
+
+                $payload = [
+                    'customer_id' => $salesInvoice->customer_id,
+                    'sales_invoice_head_id' => $salesInvoice->id,
+                    'sales_order_head_id' => $salesOrderId,
+                    'status' => 'post',
+                ];
+
+                $penjualan = Penjualan::query()->firstOrNew([
+                    'sales_invoice_head_id' => $salesInvoice->id,
+                ]);
+
+                if (! $penjualan->exists) {
+                    $payload['doc_no'] = DocumentNumberGenerator::next('penjualan_head', 'RKPJ', 'J');
+                }
+
+                $penjualan->fill($payload);
+                $penjualan->save();
+
+                $details = $salesInvoice->details->map(function ($detail): array {
+                    return [
+                        'barang_id' => $detail->barang_id,
+                        'qty' => $detail->qty,
+                        'dpp' => $detail->dpp,
+                        'ppn' => $detail->ppn ?? 11,
+                        'disc' => $detail->disc ?? 0,
+                    ];
+                })->all();
+
+                $penjualan->details()->delete();
+                $penjualan->details()->createMany($details);
+
+                $salesInvoice->forceFill([
+                    'penjualan_head_id' => $penjualan->id,
+                ])->saveQuietly();
+            });
     }
 
     /**
@@ -287,5 +394,55 @@ class SalesInvoiceController extends Controller
         }
 
         return $normalized;
+    }
+
+    /**
+     * @param array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}> $details
+     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function applySalesPriceAmounts(int $customerId, array $details): array
+    {
+        $groupCustomerId = Customer::query()->whereKey($customerId)->value('group_customer_id');
+
+        if (! $groupCustomerId) {
+            return $details;
+        }
+
+        $today = Carbon::today()->toDateString();
+        $barangIds = collect($details)
+            ->pluck('barang_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $prices = SalesPrice::query()
+            ->where('gorup_customer_id', $groupCustomerId)
+            ->whereIn('barang_id', $barangIds->all())
+            ->where(function ($query) use ($today) {
+                $query->whereNull('berlaku_mulai')
+                    ->orWhere('berlaku_mulai', '<=', $today);
+            })
+            ->where(function ($query) use ($today) {
+                $query->whereNull('berlaku_sampai')
+                    ->orWhere('berlaku_sampai', '>=', $today);
+            })
+            ->orderByDesc('berlaku_mulai')
+            ->orderByDesc('id')
+            ->get(['barang_id', 'harga'])
+            ->unique('barang_id')
+            ->keyBy('barang_id');
+
+        return collect($details)->map(function (array $detail) use ($prices): array {
+            $barangId = (int) ($detail['barang_id'] ?? 0);
+            $price = $prices->get($barangId);
+
+            if (! $price) {
+                return $detail;
+            }
+
+            $detail['dpp'] = round((float) $detail['qty'] * (float) $price->harga, 2);
+
+            return $detail;
+        })->all();
     }
 }

@@ -31,6 +31,7 @@ class CustomerController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $this->validateCustomer($request);
+        $validated['status'] = 'inactive';
         $this->storeUploadedPhotos($request, $validated);
 
         Customer::create($validated);
@@ -84,7 +85,7 @@ class CustomerController extends Controller
             'email' => ['nullable', 'email', 'max:255'],
             'foto_ktp' => ['nullable', 'image', 'max:2048'],
             'foto_tempat' => ['nullable', 'image', 'max:4096'],
-            'status' => ['required', Rule::in(['active', 'inactive', 'blocked'])],
+            'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
     }
 
@@ -115,5 +116,14 @@ class CustomerController extends Controller
 
             $validated[$field] = $request->file($field)->store('customers', 'public');
         }
+    }
+
+    public function toggleStatus(Customer $customer): RedirectResponse
+    {
+        $customer->update([
+            'status' => $customer->status === 'active' ? 'inactive' : 'active',
+        ]);
+
+        return redirect()->route('customers.index')->with('success', 'Status customer berhasil diubah.');
     }
 }
