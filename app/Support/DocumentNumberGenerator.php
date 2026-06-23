@@ -8,8 +8,9 @@ class DocumentNumberGenerator
 {
     public static function next(string $table, string $prefix, string $code): string
     {
-        $dateSuffix = now()->format('dmy');
-        $pattern = sprintf('%s-%s%%-DQA-%s', $prefix, $code, $dateSuffix);
+        $dateSuffix = now()->format('ymd');
+        $documentCode = $prefix.$code;
+        $pattern = sprintf('%s-DQA-%s-%%', $documentCode, $dateSuffix);
 
         $docNumbers = DB::table($table)
             ->where('doc_no', 'like', $pattern)
@@ -18,7 +19,7 @@ class DocumentNumberGenerator
         $maxSequence = 0;
 
         foreach ($docNumbers as $docNo) {
-            if (preg_match('/^' . preg_quote($prefix . '-' . $code, '/') . '(\d{4})-DQA-' . preg_quote($dateSuffix, '/') . '$/', $docNo, $matches)) {
+            if (preg_match('/^' . preg_quote($documentCode, '/') . '-DQA-' . preg_quote($dateSuffix, '/') . '-(\d{4})$/', $docNo, $matches)) {
                 $sequence = (int) $matches[1];
                 $maxSequence = max($maxSequence, $sequence);
             }
@@ -26,6 +27,6 @@ class DocumentNumberGenerator
 
         $nextSequence = str_pad((string) ($maxSequence + 1), 4, '0', STR_PAD_LEFT);
 
-        return sprintf('%s-%s%s-DQA-%s', $prefix, $code, $nextSequence, $dateSuffix);
+        return sprintf('%s-DQA-%s-%s', $documentCode, $dateSuffix, $nextSequence);
     }
 }

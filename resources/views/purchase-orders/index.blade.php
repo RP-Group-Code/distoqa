@@ -3,7 +3,7 @@
         $canEditPosted = auth()->user()?->isAdmin() ?? false;
     @endphp
     <div class="py-8">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="mx-auto w-full px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -47,6 +47,7 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Supplier</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Term</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Jumlah Item</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total DPP</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Diskon</th>
@@ -65,6 +66,7 @@
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $purchaseOrder->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseOrder->supplier?->nama ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseOrder->status }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseOrder->payment_term ? $purchaseOrder->payment_term . ' Hari' : '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseOrder->details_count }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $purchaseOrder->total_dpp, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $purchaseOrder->total_disc, 2, ',', '.') }}</td>
@@ -87,7 +89,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="11" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data purchase order.</td>
+                                    <td colspan="12" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data purchase order.</td>
                                 </tr>
                             @endforelse
                         </tbody>

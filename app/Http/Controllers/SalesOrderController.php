@@ -13,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SalesOrderController extends Controller
@@ -52,7 +53,7 @@ class SalesOrderController extends Controller
     {
         return view('sales-orders.create', array_merge(
             ['docNo' => $this->generateDocNo()],
-            $this->formOptions()
+            $this->formOptions([], null)
         ));
     }
 
@@ -94,7 +95,7 @@ class SalesOrderController extends Controller
                 'salesOrder' => $salesOrder->load('details'),
                 'docNo' => $salesOrder->doc_no,
             ],
-            $this->formOptions()
+            $this->formOptions($salesOrder->details->pluck('qty', 'barang_id')->all(), $salesOrder)
         ));
     }
 
@@ -181,11 +182,25 @@ class SalesOrderController extends Controller
             'status' => ['required', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
-            'details.*.qty' => ['required', 'numeric', 'gt:0'],
+            'details.*.qty' => ['nullable', 'numeric', 'gt:0'],
+            'details.*.qty_level1' => ['nullable', 'numeric', 'min:0'],
+            'details.*.qty_level2' => ['nullable', 'numeric', 'min:0'],
+            'details.*.qty_level3' => ['nullable', 'numeric', 'min:0'],
+            'details.*.qty_level4' => ['nullable', 'numeric', 'min:0'],
             'details.*.dpp' => ['required', 'numeric', 'min:0'],
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
+
+        $validated['details'] = $this->normalizeDetailQuantities($validated['details']);
+
+        foreach ($validated['details'] as $index => $detail) {
+            if ((float) ($detail['qty'] ?? 0) <= 0) {
+                throw ValidationException::withMessages([
+                    "details.$index.qty" => 'Qty barang harus lebih besar dari 0.',
+                ]);
+            }
+        }
 
         $validated['details'] = $this->applySalesPriceAmounts(
             (int) $validated['customer_id'],
@@ -195,14 +210,39 @@ class SalesOrderController extends Controller
         return $validated;
     }
 
-    protected function formOptions(): array
+    protected function formOptions(array $selectedQuantities = [], ?SalesOrder $salesOrder = null): array
     {
+        $items = Item::query()
+            ->with(['satuan1:id,kode,nama', 'satuanDua:id,kode,nama', 'satuanTiga:id,kode,nama', 'satuanEmpat:id,kode,nama'])
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'nama',
+                'sku',
+                'satuan_id',
+                'satuan2',
+                'satuan3',
+                'satuan4',
+                'isi1',
+                'isi2',
+                'isi3',
+                'isi4',
+            ]);
+
+        $itemBreakdowns = [];
+
+        foreach ($items as $item) {
+            $qty = (float) ($selectedQuantities[$item->id] ?? 0);
+            $itemBreakdowns[$item->id] = $this->decomposeQtyByLevels($item, $qty);
+        }
+
         return [
             'customers' => Customer::query()
                 ->with('groupCustomer:id,kode,nama')
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
-            'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
+            'items' => $items,
+            'itemQtyBreakdowns' => $itemBreakdowns,
             'salesPrices' => SalesPrice::query()
                 ->orderByDesc('berlaku_mulai')
                 ->orderByDesc('id')
@@ -213,6 +253,108 @@ class SalesOrderController extends Controller
     private function generateDocNo(): string
     {
         return DocumentNumberGenerator::next('sales_order_head', 'SO', 'J');
+    }
+
+    /**
+     * @param array<int, array{barang_id:mixed, qty:mixed, qty_level1?:mixed, qty_level2?:mixed, qty_level3?:mixed, qty_level4?:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
+     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
+     */
+    private function normalizeDetailQuantities(array $details): array
+    {
+        $barangIds = collect($details)
+            ->pluck('barang_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $items = Item::query()
+            ->whereIn('id', $barangIds->all())
+            ->get(['id', 'isi1', 'isi2', 'isi3', 'isi4'])
+            ->keyBy('id');
+
+        return collect($details)->map(function (array $detail) use ($items): array {
+            $barangId = (int) ($detail['barang_id'] ?? 0);
+            $item = $items->get($barangId);
+            $qty = $this->composeQtyFromLevels($detail, $item);
+
+            return [
+                'barang_id' => $barangId,
+                'qty' => $qty,
+                'dpp' => (float) ($detail['dpp'] ?? 0),
+                'ppn' => (float) ($detail['ppn'] ?? 11),
+                'disc' => (float) ($detail['disc'] ?? 0),
+            ];
+        })->all();
+    }
+
+    private function composeQtyFromLevels(array $detail, ?Item $item): float
+    {
+        $levelValues = [
+            (float) ($detail['qty_level1'] ?? 0),
+            (float) ($detail['qty_level2'] ?? 0),
+            (float) ($detail['qty_level3'] ?? 0),
+            (float) ($detail['qty_level4'] ?? 0),
+        ];
+
+        $hasLevelInput = collect($levelValues)->contains(fn ($value) => $value > 0);
+
+        if (! $item || ! $hasLevelInput) {
+            return (float) ($detail['qty'] ?? 0);
+        }
+
+        $factors = [
+            (float) ($item->isi1 ?? 0),
+            (float) ($item->isi2 ?? 0),
+            (float) ($item->isi3 ?? 0),
+            (float) ($item->isi4 ?? 0),
+        ];
+
+        $qty = 0.0;
+
+        foreach ($levelValues as $index => $value) {
+            $factor = $factors[$index] ?: 0;
+
+            if ($value > 0 && $factor > 0) {
+                $qty += $value * $factor;
+            }
+        }
+
+        return $qty;
+    }
+
+    /**
+     * @return array<string, float>
+     */
+    private function decomposeQtyByLevels(Item $item, float $qty): array
+    {
+        $remaining = max(0, $qty);
+        $levels = [];
+        $factors = [
+            'qty_level1' => (float) ($item->isi1 ?? 0),
+            'qty_level2' => (float) ($item->isi2 ?? 0),
+            'qty_level3' => (float) ($item->isi3 ?? 0),
+            'qty_level4' => (float) ($item->isi4 ?? 0),
+        ];
+
+        foreach ($factors as $key => $factor) {
+            if ($factor <= 0) {
+                $levels[$key] = 0.0;
+                continue;
+            }
+
+            if ($factor === 1.0) {
+                $levels[$key] = round($remaining, 2);
+                $remaining = 0;
+                continue;
+            }
+
+            $value = floor($remaining / $factor);
+            $levels[$key] = (float) $value;
+            $remaining = round($remaining - ($value * $factor), 2);
+        }
+
+        return $levels;
     }
 
     /**

@@ -21,6 +21,12 @@ class PurchaseOrder extends Model
         'status',
         'created_by',
         'approved_by',
+        'due_date',
+        'total_dpp',
+        'total_ppn',
+        'grand_total',
+        'currency',
+        'payment_term',
     ];
 
     protected static function booted(): void
@@ -40,6 +46,11 @@ class PurchaseOrder extends Model
     public function details(): HasMany
     {
         return $this->hasMany(PurchaseOrderItem::class, 'purchase_order_head_id');
+    }
+
+    public function purchaseInvoices(): HasMany
+    {
+        return $this->hasMany(PurchaseInvoice::class, 'purchase_order_head_id');
     }
 
     public function createdBy(): BelongsTo

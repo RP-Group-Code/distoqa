@@ -31,12 +31,16 @@
         ]];
     }
 
+
+    $invoiceDate = isset($purchaseInvoice) ? $purchaseInvoice->created_at->format('Y-m-d') : now()->format('Y-m-d');
+
     $purchaseOrdersPayload = $purchaseOrders->map(function ($purchaseOrder) {
         return [
             'id' => $purchaseOrder->id,
             'doc_no' => $purchaseOrder->doc_no,
             'status' => $purchaseOrder->status,
             'supplier_name' => $purchaseOrder->supplier?->nama,
+            'payment_term' => $purchaseOrder->payment_term,
             'details' => $purchaseOrder->details->map(function ($detail) {
                 $qty = (float) $detail->qty;
                 $dpp = (float) $detail->dpp;
@@ -55,7 +59,7 @@
     });
 @endphp
 
-<div class="grid grid-cols-1 gap-4 md:grid-cols-4">
+<div class="grid grid-cols-1 gap-4 md:grid-cols-5">
     <div>
         <x-label for="doc_no" value="Doc No" />
         <x-input id="doc_no" name="doc_no" type="text" class="mt-1 block w-full bg-gray-100" :value="old('doc_no', $docNo ?? ($purchaseInvoice->doc_no ?? ''))" readonly required />
@@ -76,6 +80,11 @@
     <div>
         <x-label for="po_supplier_name" value="Supplier" />
         <x-input id="po_supplier_name" type="text" class="mt-1 block w-full bg-gray-100" :value="''" readonly />
+    </div>
+
+    <div>
+        <x-label for="overdue_date" value="Jatuh Tempo" />
+        <x-input id="overdue_date" name="overdue_date" type="date" class="mt-1 block w-full bg-gray-100" :value="old('overdue_date', $purchaseInvoice->overdue_date ?? '')" readonly />
     </div>
 
     <div>
@@ -331,6 +340,24 @@
                 supplierField.value = selectedPurchaseOrder?.supplier_name || '';
             };
 
+            const syncOverdueDateField = () => {
+                const selectedPurchaseOrder = purchaseOrders.get(String(purchaseOrderSelect.value || ''));
+                const overdueInput = document.getElementById('overdue_date');
+                if (overdueInput && selectedPurchaseOrder && selectedPurchaseOrder.payment_term) {
+                    const termDays = parseInt(selectedPurchaseOrder.payment_term, 10);
+                    const baseDate = new Date('{{ $invoiceDate }}');
+                    baseDate.setDate(baseDate.getDate() + termDays);
+                    
+                    const yyyy = baseDate.getFullYear();
+                    const mm = String(baseDate.getMonth() + 1).padStart(2, '0');
+                    const dd = String(baseDate.getDate()).padStart(2, '0');
+                    
+                    overdueInput.value = `${yyyy}-${mm}-${dd}`;
+                } else if (overdueInput) {
+                    overdueInput.value = '';
+                }
+            };
+
             const setTomSelectValue = (element, value) => {
                 if (!element) {
                     return;
@@ -508,9 +535,11 @@
             addRowButton.addEventListener('click', addRow);
             purchaseOrderSelect.addEventListener('change', function () {
                 syncSupplierField();
+                syncOverdueDateField();
                 syncDetailsFromPurchaseOrder();
             });
             syncSupplierField();
+            syncOverdueDateField();
             @if (! isset($purchaseInvoice) && ! old())
                 syncDetailsFromPurchaseOrder();
             @endif

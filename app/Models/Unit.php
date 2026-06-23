@@ -15,6 +15,8 @@ class Unit extends Model
     protected $fillable = [
         'kode',
         'nama',
+        'jenis_penggunaan',
+        'keterangan_standar',
     ];
 
     public function items(): HasMany

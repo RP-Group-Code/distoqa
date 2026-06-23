@@ -15,6 +15,7 @@
                     <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
                             <tr>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Tanggal</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Gudang</th>
@@ -38,6 +39,7 @@
                                     };
                                 @endphp
                                 <tr>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $stockMovement->doc_no ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $stockMovement->trx_at?->format('d-m-Y H:i') ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-900">
                                         {{ $stockMovement->item?->nama ?: '-' }}
@@ -52,19 +54,12 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $stockMovement->qty_out, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $stockMovement->balance, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm">
-                                        <div class="flex items-center gap-2">
-                                            <a href="{{ route('stock-movements.edit', $stockMovement) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
-                                            <form method="POST" action="{{ route('stock-movements.destroy', $stockMovement) }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Delete</button>
-                                            </form>
-                                        </div>
+                                        <a href="{{ route('stock-movements.show', $stockMovement) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Detail</a>
                                     </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="9" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data stok kartu.</td>
+                                    <td colspan="10" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data stok kartu.</td>
                                 </tr>
                             @endforelse
                         </tbody>

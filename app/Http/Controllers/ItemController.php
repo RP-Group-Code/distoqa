@@ -19,7 +19,7 @@ class ItemController extends Controller
     public function index()
     {
         $items = Item::query()
-            ->with(['supplier', 'satuan1'])
+            ->with(['supplier', 'satuan1', 'satuanDua', 'satuanTiga', 'satuanEmpat'])
             ->latest()
             ->get();
 

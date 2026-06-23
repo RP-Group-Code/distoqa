@@ -27,6 +27,8 @@ class UnitController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('satuan', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
+            'jenis_penggunaan' => ['nullable', 'string', 'max:255'],
+            'keterangan_standar' => ['nullable', 'string'],
         ]);
 
         Unit::create($validated);
@@ -44,6 +46,8 @@ class UnitController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('satuan', 'kode')->ignore($satuan_barang->id)],
             'nama' => ['required', 'string', 'max:255'],
+            'jenis_penggunaan' => ['nullable', 'string', 'max:255'],
+            'keterangan_standar' => ['nullable', 'string'],
         ]);
 
         $satuan_barang->update($validated);

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Auth;
 
@@ -18,6 +19,7 @@ class PurchaseInvoice extends Model
         'purchase_order_head_id',
         'doc_no',
         'status',
+        'overdue_date',
         'subtotal',
         'user_created',
         'user_lastupdated',
@@ -77,5 +79,10 @@ class PurchaseInvoice extends Model
     public function purchaseOrder(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrder::class, 'purchase_order_head_id');
+    }
+
+    public function pembelian(): HasOne
+    {
+        return $this->hasOne(Pembelian::class, 'purchase_invoice_head_id');
     }
 }

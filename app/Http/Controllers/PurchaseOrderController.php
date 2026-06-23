@@ -66,9 +66,28 @@ class PurchaseOrderController extends Controller
                 'doc_no' => $this->generateDocNo(),
                 'status' => 'draft',
                 'created_by' => Auth::id(),
+                'due_date' => $validated['due_date'] ?? null,
+                'currency' => $validated['currency'] ?? 'IDR',
+                'payment_term' => $validated['payment_term'] ?? null,
             ]);
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
+            $total_dpp = 0;
+            $total_ppn = 0;
+            $grand_total = 0;
+
+            $details = collect($validated['details'])->map(function (array $detail) use (&$total_dpp, &$total_ppn, &$grand_total): array {
+                $dpp = (float) $detail['dpp'];
+                $ppnPercentage = (float) ($detail['ppn'] ?? 11);
+                $discPercentage = (float) ($detail['disc'] ?? 0);
+                
+                $dppAfterDiscount = max(0, $dpp - ($dpp * $discPercentage / 100));
+                $ppnValue = $dppAfterDiscount * ($ppnPercentage / 100);
+                $total = $dppAfterDiscount + $ppnValue;
+
+                $total_dpp += $dpp;
+                $total_ppn += $ppnValue;
+                $grand_total += $total;
+
                 return [
                     'barang_id' => $detail['barang_id'],
                     'qty' => $detail['qty'],
@@ -79,6 +98,12 @@ class PurchaseOrderController extends Controller
             })->all();
 
             $purchaseOrder->details()->createMany($details);
+
+            $purchaseOrder->update([
+                'total_dpp' => $total_dpp,
+                'total_ppn' => $total_ppn,
+                'grand_total' => $grand_total,
+            ]);
         });
 
         return redirect()
@@ -93,7 +118,7 @@ class PurchaseOrderController extends Controller
                 'purchaseOrder' => $purchaseOrder->load('details'),
                 'docNo' => $purchaseOrder->doc_no,
             ],
-            $this->formOptions()
+            $this->formOptions([], $purchaseOrder)
         ));
     }
 
@@ -105,11 +130,30 @@ class PurchaseOrderController extends Controller
             $purchaseOrder->update([
                 'supplier_id' => $validated['supplier_id'],
                 'status' => $validated['status'],
+                'due_date' => $validated['due_date'] ?? null,
+                'currency' => $validated['currency'] ?? 'IDR',
+                'payment_term' => $validated['payment_term'] ?? null,
             ]);
 
             $purchaseOrder->details()->delete();
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
+            $total_dpp = 0;
+            $total_ppn = 0;
+            $grand_total = 0;
+
+            $details = collect($validated['details'])->map(function (array $detail) use (&$total_dpp, &$total_ppn, &$grand_total): array {
+                $dpp = (float) $detail['dpp'];
+                $ppnPercentage = (float) ($detail['ppn'] ?? 11);
+                $discPercentage = (float) ($detail['disc'] ?? 0);
+                
+                $dppAfterDiscount = max(0, $dpp - ($dpp * $discPercentage / 100));
+                $ppnValue = $dppAfterDiscount * ($ppnPercentage / 100);
+                $total = $dppAfterDiscount + $ppnValue;
+
+                $total_dpp += $dpp;
+                $total_ppn += $ppnValue;
+                $grand_total += $total;
+
                 return [
                     'barang_id' => $detail['barang_id'],
                     'qty' => $detail['qty'],
@@ -120,6 +164,12 @@ class PurchaseOrderController extends Controller
             })->all();
 
             $purchaseOrder->details()->createMany($details);
+
+            $purchaseOrder->update([
+                'total_dpp' => $total_dpp,
+                'total_ppn' => $total_ppn,
+                'grand_total' => $grand_total,
+            ]);
         });
 
         return redirect()
@@ -166,6 +216,9 @@ class PurchaseOrderController extends Controller
         $validated = $request->validate([
             'supplier_id' => ['required', 'exists:supplier,id'],
             'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
+            'due_date' => ['nullable', 'date'],
+            'currency' => ['nullable', 'string', 'max:10'],
+            'payment_term' => ['nullable', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'gt:0'],
@@ -192,15 +245,85 @@ class PurchaseOrderController extends Controller
         return $validated;
     }
 
-    protected function formOptions(): array
+    protected function formOptions(array $selectedQuantities = [], ?PurchaseOrder $purchaseOrder = null): array
     {
+        $selectedQuantities = [];
+        if ($purchaseOrder) {
+            foreach ($purchaseOrder->details as $detail) {
+                $selectedQuantities[$detail->barang_id] = $detail->qty;
+            }
+        }
+
+        $items = Item::query()
+            ->with(['satuan1:id,kode,nama', 'satuanDua:id,kode,nama', 'satuanTiga:id,kode,nama', 'satuanEmpat:id,kode,nama'])
+            ->orderBy('nama')
+            ->get([
+                'id',
+                'nama',
+                'sku',
+                'supplier_id',
+                'satuan_id',
+                'satuan2',
+                'satuan3',
+                'satuan4',
+                'isi1',
+                'isi2',
+                'isi3',
+                'isi4',
+            ]);
+
+        $itemBreakdowns = [];
+
+        foreach ($items as $item) {
+            $qty = (float) ($selectedQuantities[$item->id] ?? 0);
+            $itemBreakdowns[$item->id] = $this->decomposeQtyByLevels($item, $qty);
+        }
+
         return [
             'suppliers' => Supplier::query()->orderBy('nama')->get(['id', 'nama']),
-            'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku', 'supplier_id']),
+            'items' => $items,
+            'itemQtyBreakdowns' => $itemBreakdowns,
             'purchasePrices' => PurchasePrice::query()
                 ->orderByDesc('id')
                 ->get(['id', 'barang_id', 'kode_harga', 'nominal', 'keterangan']),
         ];
+    }
+
+    private function decomposeQtyByLevels(Item $item, float $baseQty): array
+    {
+        $remaining = max(0, $baseQty);
+        $quantities = [
+            'qty_level1' => 0,
+            'qty_level2' => 0,
+            'qty_level3' => 0,
+            'qty_level4' => 0,
+        ];
+
+        $levels = [
+            ['level' => 1, 'factor' => (float) $item->isi1],
+            ['level' => 2, 'factor' => (float) $item->isi2],
+            ['level' => 3, 'factor' => (float) $item->isi3],
+            ['level' => 4, 'factor' => (float) $item->isi4],
+        ];
+
+        foreach ($levels as $levelData) {
+            $factor = $levelData['factor'];
+            if ($factor <= 0) {
+                continue;
+            }
+
+            if ($factor == 1) {
+                $quantities['qty_level' . $levelData['level']] = $remaining;
+                $remaining = 0;
+                continue;
+            }
+
+            $count = floor($remaining / $factor);
+            $quantities['qty_level' . $levelData['level']] = $count;
+            $remaining -= ($count * $factor);
+        }
+
+        return $quantities;
     }
 
     private function generateDocNo(): string

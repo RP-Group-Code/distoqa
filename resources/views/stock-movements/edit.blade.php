@@ -62,6 +62,12 @@
                         </div>
 
                         <div>
+                            <x-label for="doc_no" value="Doc No" />
+                            <x-input id="doc_no" name="doc_no" type="text" class="mt-1 block w-full" :value="old('doc_no', $stockMovement->doc_no)" />
+                            <x-input-error for="doc_no" class="mt-2" />
+                        </div>
+
+                        <div>
                             <x-label for="qty_in" value="Qty Masuk" />
                             <x-input id="qty_in" name="qty_in" type="number" step="0.01" min="0" class="mt-1 block w-full" :value="old('qty_in', $stockMovement->qty_in)" required />
                             <x-input-error for="qty_in" class="mt-2" />

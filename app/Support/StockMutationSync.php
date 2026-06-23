@@ -34,6 +34,7 @@ class StockMutationSync
             $lines = $purchaseInvoice->details->map(function ($detail) use ($purchaseInvoice, $warehouse): array {
                 return [
                     'trx_type' => 'purchase_invoice',
+                    'trx_doc_no' => $purchaseInvoice->doc_no,
                     'barang_id' => (int) $detail->barang_id,
                     'gudang_id' => (int) $warehouse->id,
                     'trx_at' => $purchaseInvoice->updated_at ?? $purchaseInvoice->created_at ?? now(),
@@ -71,6 +72,7 @@ class StockMutationSync
 
                 return [
                     'trx_type' => 'sales_order',
+                    'trx_doc_no' => $salesOrder->doc_no,
                     'barang_id' => $barangId,
                     'gudang_id' => (int) $warehouse->id,
                     'trx_at' => $salesOrder->updated_at ?? $salesOrder->created_at ?? now(),
@@ -92,7 +94,8 @@ class StockMutationSync
             ->withTrashed()
             ->first(['id', 'kode', 'nama']);
 
-        if (! $sourceWarehouse || ! $targetWarehouse) {
+        if (! $sourceWarehouse || ! $targetWarehouse || ! self::isLoadingWarehouseCode($targetWarehouse->kode ?? null)) {
+            self::syncTransaction('warehouse_load', (int) $warehouseLoad->id, []);
             return;
         }
 
@@ -104,6 +107,7 @@ class StockMutationSync
 
                 return [[
                     'trx_type' => 'warehouse_load',
+                    'trx_doc_no' => $warehouseLoad->doc_no,
                     'barang_id' => (int) $detail->barang_id,
                     'gudang_id' => (int) $sourceWarehouse->id,
                     'trx_at' => $warehouseLoad->updated_at ?? $warehouseLoad->created_at ?? now(),
@@ -111,6 +115,7 @@ class StockMutationSync
                     'qty_out' => $qty,
                 ], [
                     'trx_type' => 'warehouse_load',
+                    'trx_doc_no' => $warehouseLoad->doc_no,
                     'barang_id' => (int) $detail->barang_id,
                     'gudang_id' => (int) $targetWarehouse->id,
                     'trx_at' => $warehouseLoad->updated_at ?? $warehouseLoad->created_at ?? now(),
@@ -131,7 +136,8 @@ class StockMutationSync
             ->withTrashed()
             ->first(['id', 'kode', 'nama']);
 
-        if (! $targetWarehouse) {
+        if (! $targetWarehouse || ! self::isLoadingWarehouseCode($targetWarehouse->kode ?? null)) {
+            self::syncTransaction('sales_invoice', (int) $salesInvoice->id, []);
             return;
         }
 
@@ -141,6 +147,7 @@ class StockMutationSync
             $lines = $salesInvoice->details->map(function ($detail) use ($salesInvoice, $targetWarehouse): array {
                 return [
                     'trx_type' => 'sales_invoice',
+                    'trx_doc_no' => $salesInvoice->doc_no,
                     'barang_id' => (int) $detail->barang_id,
                     'gudang_id' => (int) $targetWarehouse->id,
                     'trx_at' => $salesInvoice->updated_at ?? $salesInvoice->created_at ?? now(),
@@ -159,7 +166,7 @@ class StockMutationSync
     }
 
     /**
-     * @param array<int, array{trx_type:string, barang_id:int, gudang_id:int, trx_at:mixed, qty_in:float|int, qty_out:float|int}> $lines
+     * @param array<int, array{trx_type:string, trx_doc_no:string|null, barang_id:int, gudang_id:int, trx_at:mixed, qty_in:float|int, qty_out:float|int}> $lines
      */
     private static function syncTransaction(string $trxType, int $trxId, array $lines): void
     {
@@ -199,7 +206,7 @@ class StockMutationSync
                 ->delete();
         }
 
-        foreach ($lines as $line) {
+        foreach (array_values($lines) as $index => $line) {
             $stock = Stock::query()->firstOrCreate(
                 [
                     'barang_id' => $line['barang_id'],
@@ -229,6 +236,7 @@ class StockMutationSync
                 'trx_at' => $line['trx_at'],
                 'trx_type' => $trxType,
                 'trx_id' => $trxId,
+                'doc_no' => self::generateStockCardDocNo($line['trx_doc_no'] ?? null, $line['trx_at'], $index + 1),
                 'qty_in' => $line['qty_in'],
                 'qty_out' => $line['qty_out'],
                 'balance' => $stock->qty_available,
@@ -356,6 +364,39 @@ class StockMutationSync
         }
 
         return self::$warehouseCodeCache[$warehouseId];
+    }
+
+    private static function isLoadingWarehouseCode(?string $warehouseCode): bool
+    {
+        return is_string($warehouseCode) && str_starts_with($warehouseCode, 'GDG-LD');
+    }
+
+    private static function generateStockCardDocNo(?string $transactionDocNo, mixed $trxAt, int $sequence): string
+    {
+        [$reference, $dateCode] = self::parseStockCardReference($transactionDocNo, $trxAt);
+
+        return sprintf(
+            'SKT-%s-DQA-%s-%s',
+            $reference,
+            $dateCode,
+            str_pad((string) $sequence, 5, '0', STR_PAD_LEFT)
+        );
+    }
+
+    /**
+     * @return array{0:string,1:string}
+     */
+    private static function parseStockCardReference(?string $transactionDocNo, mixed $trxAt): array
+    {
+        $defaultDateCode = now()->format('ymd');
+
+        if (is_string($transactionDocNo) && preg_match('/^(?<code>[A-Z0-9]+)-[A-Z0-9]+-(?<date>\d{6})-(?<seq>\d{4,5})$/', $transactionDocNo, $matches)) {
+            return [$matches['code'].$matches['seq'], $matches['date']];
+        }
+
+        $date = $trxAt instanceof \DateTimeInterface ? $trxAt : now();
+
+        return ['TRX0000', $date->format('ymd') ?: $defaultDateCode];
     }
 
     private static function loadedQuantitiesBySalesOrder(int $salesOrderId)

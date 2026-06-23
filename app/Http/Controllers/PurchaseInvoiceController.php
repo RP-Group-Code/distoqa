@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Item;
+use App\Models\Pembelian;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\PurchasePrice;
@@ -58,14 +59,22 @@ class PurchaseInvoiceController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $this->validatePurchaseInvoice($request);
+        $validated = $this->validatePurchaseInvoice($request, null);
         $this->validatePriceAgainstItem($validated['details']);
 
         DB::transaction(function () use ($validated): void {
+            $purchaseOrder = PurchaseOrder::find($validated['purchase_order_head_id']);
+            $overdueDate = null;
+            if ($purchaseOrder && $purchaseOrder->payment_term) {
+                $termDays = (int) $purchaseOrder->payment_term;
+                $overdueDate = now()->addDays($termDays)->format('Y-m-d');
+            }
+
             $purchaseInvoice = PurchaseInvoice::create([
                 'purchase_order_head_id' => $validated['purchase_order_head_id'],
                 'doc_no' => $this->generateDocNo(),
                 'status' => 'draft',
+                'overdue_date' => $overdueDate,
             ]);
 
             $details = collect($validated['details'])->map(function (array $detail): array {
@@ -81,11 +90,12 @@ class PurchaseInvoiceController extends Controller
 
             $purchaseInvoice->details()->createMany($details);
 
-            if (($validated['status'] ?? 'draft') === 'post') {
+            if (in_array($validated['status'] ?? 'draft', ['approved', 'post'], true)) {
                 $this->markPurchaseOrdersAsPosted([$validated['purchase_order_head_id']]);
             }
 
             StockMutationSync::syncPurchaseInvoice($purchaseInvoice->fresh('details'));
+            $this->syncFinalPurchasesFromInvoices([$purchaseInvoice->id]);
         });
 
         return redirect()
@@ -100,19 +110,28 @@ class PurchaseInvoiceController extends Controller
                 'purchaseInvoice' => $purchaseInvoice->load('details'),
                 'docNo' => $purchaseInvoice->doc_no,
             ],
-            $this->formOptions($purchaseInvoice->purchase_order_head_id)
+            $this->formOptions($purchaseInvoice->purchase_order_head_id, $purchaseInvoice->id)
         ));
     }
 
     public function update(Request $request, PurchaseInvoice $purchaseInvoice): RedirectResponse
     {
-        $validated = $this->validatePurchaseInvoice($request);
+        $validated = $this->validatePurchaseInvoice($request, $purchaseInvoice);
         $this->validatePriceAgainstItem($validated['details']);
 
         DB::transaction(function () use ($purchaseInvoice, $validated): void {
+            $purchaseOrder = PurchaseOrder::find($validated['purchase_order_head_id']);
+            $overdueDate = null;
+            if ($purchaseOrder && $purchaseOrder->payment_term) {
+                $termDays = (int) $purchaseOrder->payment_term;
+                // Base it on invoice created_at instead of now() when updating
+                $overdueDate = $purchaseInvoice->created_at->copy()->addDays($termDays)->format('Y-m-d');
+            }
+
             $purchaseInvoice->update([
                 'purchase_order_head_id' => $validated['purchase_order_head_id'],
                 'status' => $validated['status'],
+                'overdue_date' => $overdueDate,
             ]);
 
             $purchaseInvoice->details()->delete();
@@ -130,11 +149,12 @@ class PurchaseInvoiceController extends Controller
 
             $purchaseInvoice->details()->createMany($details);
 
-            if ($validated['status'] === 'post') {
+            if (in_array($validated['status'], ['approved', 'post'], true)) {
                 $this->markPurchaseOrdersAsPosted([$validated['purchase_order_head_id']]);
             }
 
             StockMutationSync::syncPurchaseInvoice($purchaseInvoice->fresh('details'));
+            $this->syncFinalPurchasesFromInvoices([$purchaseInvoice->id]);
         });
 
         return redirect()
@@ -145,7 +165,13 @@ class PurchaseInvoiceController extends Controller
     public function destroy(PurchaseInvoice $purchaseInvoice): RedirectResponse
     {
         try {
-            $purchaseInvoice->delete();
+            DB::transaction(function () use ($purchaseInvoice): void {
+                Pembelian::query()
+                    ->where('purchase_invoice_head_id', $purchaseInvoice->id)
+                    ->delete();
+
+                $purchaseInvoice->delete();
+            });
 
             return redirect()
                 ->route('purchase-invoices.index')
@@ -178,7 +204,7 @@ class PurchaseInvoiceController extends Controller
                 ->whereIn('id', $validated['ids'])
                 ->update(['status' => $validated['status']]);
 
-            if ($validated['status'] === 'post') {
+            if (in_array($validated['status'], ['approved', 'post'], true)) {
                 $this->markPurchaseOrdersAsPosted($purchaseOrderIds);
             }
 
@@ -187,6 +213,8 @@ class PurchaseInvoiceController extends Controller
                 ->with('details')
                 ->get()
                 ->each(fn (PurchaseInvoice $purchaseInvoice) => StockMutationSync::syncPurchaseInvoice($purchaseInvoice));
+
+            $this->syncFinalPurchasesFromInvoices($validated['ids']);
         });
 
         return redirect()
@@ -194,13 +222,50 @@ class PurchaseInvoiceController extends Controller
             ->with('success', count($validated['ids']).' Invoice Pembelian berhasil diubah status.');
     }
 
-    protected function validatePurchaseInvoice(Request $request): array
+    protected function validatePurchaseInvoice(Request $request, ?PurchaseInvoice $purchaseInvoice): array
     {
+        $currentInvoiceId = $purchaseInvoice?->id;
+        $currentPurchaseOrderId = $purchaseInvoice?->purchase_order_head_id;
+
         $validated = $request->validate([
             'purchase_order_head_id' => [
                 'required',
                 Rule::exists('purchase_order_head', 'id')
-                    ->where(fn ($query) => $query->where('status', 'approved')->whereNull('deleted_at')),
+                    ->where(function ($query) use ($currentInvoiceId, $currentPurchaseOrderId) {
+                        $query->whereNull('deleted_at')
+                            ->where(function ($purchaseOrderQuery) use ($currentInvoiceId, $currentPurchaseOrderId) {
+                                if ($currentPurchaseOrderId) {
+                                    $purchaseOrderQuery->where('purchase_order_head.id', $currentPurchaseOrderId)
+                                        ->orWhere(function ($availablePurchaseOrderQuery) use ($currentInvoiceId) {
+                                            $availablePurchaseOrderQuery->where('status', 'approved')
+                                                ->whereNotExists(function ($subQuery) use ($currentInvoiceId) {
+                                                    $subQuery->selectRaw('1')
+                                                        ->from('pembelian_invoice_head')
+                                                        ->whereColumn('pembelian_invoice_head.purchase_order_head_id', 'purchase_order_head.id')
+                                                        ->whereNull('pembelian_invoice_head.deleted_at');
+
+                                                    if ($currentInvoiceId) {
+                                                        $subQuery->where('pembelian_invoice_head.id', '!=', $currentInvoiceId);
+                                                    }
+                                                });
+                                        });
+
+                                    return;
+                                }
+
+                                $purchaseOrderQuery->where('status', 'approved')
+                                    ->whereNotExists(function ($subQuery) use ($currentInvoiceId) {
+                                        $subQuery->selectRaw('1')
+                                            ->from('pembelian_invoice_head')
+                                            ->whereColumn('pembelian_invoice_head.purchase_order_head_id', 'purchase_order_head.id')
+                                            ->whereNull('pembelian_invoice_head.deleted_at');
+
+                                        if ($currentInvoiceId) {
+                                            $subQuery->where('pembelian_invoice_head.id', '!=', $currentInvoiceId);
+                                        }
+                                    });
+                            });
+                    }),
             ],
             'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
             'details' => ['required', 'array', 'min:1'],
@@ -271,7 +336,7 @@ class PurchaseInvoiceController extends Controller
         }
     }
 
-    protected function formOptions(?int $currentPurchaseOrderId): array
+    protected function formOptions(?int $currentPurchaseOrderId, ?int $currentPurchaseInvoiceId = null): array
     {
         return [
             'purchaseOrders' => PurchaseOrder::query()
@@ -282,9 +347,16 @@ class PurchaseInvoiceController extends Controller
                         $query->orWhere('id', $currentPurchaseOrderId);
                     }
                 })
+                ->whereDoesntHave('purchaseInvoices', function ($query) use ($currentPurchaseInvoiceId, $currentPurchaseOrderId) {
+                    $query->whereNull('deleted_at');
+
+                    if ($currentPurchaseInvoiceId && $currentPurchaseOrderId) {
+                        $query->where('id', '!=', $currentPurchaseInvoiceId);
+                    }
+                })
                 ->with(['supplier:id,nama', 'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id')])
                 ->orderByDesc('id')
-                ->get(['id', 'doc_no', 'supplier_id', 'status']),
+                ->get(['id', 'doc_no', 'supplier_id', 'status', 'payment_term']),
             'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
             'purchasePrices' => PurchasePrice::query()
                 ->orderBy('kode_harga')
@@ -316,6 +388,84 @@ class PurchaseInvoiceController extends Controller
         PurchaseOrder::query()
             ->whereIn('id', $ids)
             ->update(['status' => 'post']);
+    }
+
+    /**
+     * @param array<int, int|string|null> $purchaseInvoiceIds
+     */
+    private function syncFinalPurchasesFromInvoices(array $purchaseInvoiceIds): void
+    {
+        $ids = collect($purchaseInvoiceIds)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return;
+        }
+
+        $invoices = PurchaseInvoice::query()
+            ->with([
+                'purchaseOrder:id,supplier_id',
+                'details:id,pembelian_invoice_head_id,barang_id,qty,dpp,ppn,disc',
+            ])
+            ->select('pembelian_invoice_head.*')
+            ->whereIn('id', $ids)
+            ->get();
+
+        $eligibleIds = $invoices
+            ->whereIn('status', ['approved', 'post'])
+            ->pluck('id')
+            ->all();
+
+        Pembelian::query()
+            ->whereIn('purchase_invoice_head_id', $ids)
+            ->when(! empty($eligibleIds), fn ($query) => $query->whereNotIn('purchase_invoice_head_id', $eligibleIds))
+            ->delete();
+
+        $invoices
+            ->whereIn('status', ['approved', 'post'])
+            ->each(function (PurchaseInvoice $purchaseInvoice): void {
+                $supplierId = (int) ($purchaseInvoice->purchaseOrder?->supplier_id ?? 0);
+
+                if ($supplierId <= 0) {
+                    return;
+                }
+
+                $payload = [
+                    'supplier_id' => $supplierId,
+                    'purchase_order_head_id' => $purchaseInvoice->purchase_order_head_id,
+                    'purchase_invoice_head_id' => $purchaseInvoice->id,
+                    'status' => 'post',
+                    'overdue_date' => $purchaseInvoice->overdue_date,
+                ];
+
+                $pembelian = Pembelian::query()->firstOrNew([
+                    'purchase_invoice_head_id' => $purchaseInvoice->id,
+                ]);
+
+                if (! $pembelian->exists) {
+                    $payload['doc_no'] = DocumentNumberGenerator::next('pembelian_head', 'RKPB', 'B');
+                }
+
+                $pembelian->fill($payload);
+                $pembelian->save();
+
+                $details = $purchaseInvoice->details->map(function ($detail): array {
+                    return [
+                        'barang_id' => $detail->barang_id,
+                        'qty' => $detail->qty,
+                        'dpp' => $detail->dpp,
+                        'ppn' => $detail->ppn ?? 11,
+                        'disc' => $detail->disc ?? 0,
+                    ];
+                })->all();
+
+                $pembelian->details()->delete();
+                $pembelian->details()->createMany($details);
+            });
     }
 
     /**

@@ -15,6 +15,7 @@ class StockMovement extends Model
         'trx_at',
         'trx_type',
         'trx_id',
+        'doc_no',
         'qty_in',
         'qty_out',
         'balance',

@@ -46,7 +46,8 @@
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Doc No</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Supplier</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">PO</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Purchase Order</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Jatuh Tempo</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Detail</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total DPP</th>
@@ -65,6 +66,7 @@
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $purchaseInvoice->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseInvoice->purchaseOrder?->supplier?->nama ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseInvoice->purchaseOrder?->doc_no ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseInvoice->overdue_date ? \Carbon\Carbon::parse($purchaseInvoice->overdue_date)->format('d/m/Y') : '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseInvoice->status }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $purchaseInvoice->details_count }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $purchaseInvoice->total_dpp, 2, ',', '.') }}</td>
@@ -87,7 +89,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="11" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data invoice pembelian.</td>
+                                    <td colspan="12" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data invoice pembelian.</td>
                                 </tr>
                             @endforelse
                         </tbody>

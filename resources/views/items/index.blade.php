@@ -1,6 +1,6 @@
 <x-app-layout title="Data Barang">
     <div class="py-8">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-[96rem] px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -32,6 +32,27 @@
                                     Satuan 1</th>
                                 <th
                                     class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Isi 1</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Satuan 2</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Isi 2</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Satuan 3</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Isi 3</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Satuan 4</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                    Isi 4</th>
+                                <th
+                                    class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                                     Harga Beli</th>
                                 <th
                                     class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
@@ -53,7 +74,14 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $item->Kdbrg ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $item->nama }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $item->supplier?->nama ?: '-' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->satuan1?->nama ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->satuan1?->kode ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->isi1 !== null ? number_format((float) $item->isi1, 0, ',', '.') : '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->satuanDua?->kode ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->isi2 !== null ? number_format((float) $item->isi2, 0, ',', '.') : '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->satuanTiga?->kode ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->isi3 !== null ? number_format((float) $item->isi3, 0, ',', '.') : '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->satuanEmpat?->kode ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $item->isi4 !== null ? number_format((float) $item->isi4, 0, ',', '.') : '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">
                                         {{ number_format((float) $item->harga_beli, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $item->status === 'active' ? 'Aktif' : 'Non-Aktif' }}</td>
@@ -88,7 +116,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="9" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data barang.</td>
+                                    <td colspan="16" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data barang.</td>
                                 </tr>
                             @endforelse
                         </tbody>

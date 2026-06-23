@@ -64,7 +64,8 @@
                 $pembelianMenuActive =
                     request()->routeIs('purchase-orders.*') ||
                     request()->routeIs('purchase-invoices.*') ||
-                    request()->routeIs('purchase-prices.*');
+                    request()->routeIs('purchase-prices.*') ||
+                    request()->routeIs('pembelians.*');
                 $penjualanMenuActive =
                     request()->routeIs('sales-orders.*') ||
                     request()->routeIs('penjualans.*') ||
@@ -213,8 +214,8 @@
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
                         <li
                             x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
-                            x-show="matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Harga Beli'])"
-                            x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Harga Beli']) }"
+                            x-show="matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli'])"
+                            x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli']) }"
                         >
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $pembelianMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -237,6 +238,12 @@
                                     <a href="{{ route('purchase-invoices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-invoices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Invoice Pembelian</span>
+                                    </a>
+                                </li>
+                                <li x-show="matches(['Data Pembelian'])">
+                                    <a href="{{ route('pembelians.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('pembelians.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Data Pembelian</span>
                                     </a>
                                 </li>
                                 <li x-show="matches(['Harga Beli'])">
@@ -396,6 +403,39 @@
                                     <a href="{{ route('sales-prices.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-prices.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                         <span>Harga Jual</span>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+                    @endif
+
+                    @if ($hasEnabledTwoFactor && $canAccessFinance)
+                        <li
+                            x-data="{ open: {{ (request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*')) ? 'true' : 'false' }} }"
+                            x-show="matches(['Finance', 'Piutang', 'Hutang'])"
+                            x-effect="if (hasQuery()) { open = matches(['Finance', 'Piutang', 'Hutang']) }"
+                        >
+                            <button type="button"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ (request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*')) ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                @click="open = !open">
+                                <span>Finance</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                <li x-show="matches(['Piutang'])">
+                                    <a href="{{ route('penjualans.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('penjualans.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Piutang</span>
+                                    </a>
+                                </li>
+                                <li x-show="matches(['Hutang'])">
+                                    <a href="{{ route('pembelians.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('pembelians.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Hutang</span>
                                     </a>
                                 </li>
                             </ul>

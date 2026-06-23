@@ -25,6 +25,8 @@
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Kode</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Nama</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Jenis Penggunaan</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Keterangan Standar</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                             </tr>
                         </thead>
@@ -33,6 +35,8 @@
                                 <tr>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $unit->kode }}</td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $unit->nama }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $unit->jenis_penggunaan ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $unit->keterangan_standar ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
                                             <a href="{{ route('units.edit', $unit) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
@@ -46,7 +50,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="3" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data satuan barang.</td>
+                                    <td colspan="5" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data satuan barang.</td>
                                 </tr>
                             @endforelse
                         </tbody>

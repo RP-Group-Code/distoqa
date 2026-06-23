@@ -10,8 +10,6 @@
                         <h1 class="text-xl font-semibold text-gray-900">Data Penjualan</h1>
                         <p class="text-sm text-gray-500">Transaksi penjualan head dan detail</p>
                     </div>
-
-                    <a href="{{ route('penjualans.create') }}" class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700">Tambah Data Penjualan</a>
                 </div>
 
                 @if (session('success'))

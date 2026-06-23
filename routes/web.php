@@ -11,6 +11,7 @@ use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
 use App\Http\Controllers\OtpGateController;
+use App\Http\Controllers\PembelianController;
 use App\Http\Controllers\PenjualanController;
 use App\Http\Controllers\ReturnStockController;
 use App\Http\Controllers\PurchasePriceController;
@@ -143,7 +144,7 @@ Route::middleware([
 
         Route::resource('stok-kartu', StockMovementController::class)
             ->middleware('role.access:operations,warehouse')
-            ->except(['show', 'create', 'store'])
+            ->only(['index', 'show'])
             ->parameters(['stok-kartu' => 'stockMovement'])
             ->names('stock-movements');
 
@@ -223,9 +224,13 @@ Route::middleware([
 
         Route::resource('penjualan', PenjualanController::class)
             ->middleware('role.access:finance')
-            ->except(['show'])
+            ->except(['show', 'create', 'store'])
             ->parameters(['penjualan' => 'penjualan'])
             ->names('penjualans');
+
+        Route::get('pembelian', [PembelianController::class, 'index'])
+            ->middleware('role.access:finance')
+            ->name('pembelians.index');
 
         Route::post('sales-invoice/bulk-status', [SalesInvoiceController::class, 'bulkUpdateStatus'])
             ->middleware('role.access:finance')

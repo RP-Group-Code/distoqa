@@ -1,19 +1,33 @@
 @php
     $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
+    $itemMap = $items->keyBy('id');
 
     $detailRows = old('details');
 
     if ($detailRows === null) {
         $detailRows = isset($salesOrder)
-            ? $salesOrder->details->map(fn ($detail) => [
-                'barang_id' => $detail->barang_id,
-                'qty' => $detail->qty,
-                'unit_price' => (float) $detail->qty > 0 ? round(((float) $detail->dpp / (float) $detail->qty), 2) : 0,
-                'dpp' => $detail->dpp,
-                'ppn' => $detail->ppn,
-                'disc' => $detail->disc,
-                'total' => $detail->total,
-            ])->toArray()
+            ? $salesOrder->details->map(function ($detail) use ($itemMap, $itemQtyBreakdowns) {
+                $breakdown = $itemQtyBreakdowns[$detail->barang_id] ?? [
+                    'qty_level1' => 0,
+                    'qty_level2' => 0,
+                    'qty_level3' => 0,
+                    'qty_level4' => 0,
+                ];
+
+                return [
+                    'barang_id' => $detail->barang_id,
+                    'qty' => $detail->qty,
+                    'qty_level1' => $breakdown['qty_level1'] ?? 0,
+                    'qty_level2' => $breakdown['qty_level2'] ?? 0,
+                    'qty_level3' => $breakdown['qty_level3'] ?? 0,
+                    'qty_level4' => $breakdown['qty_level4'] ?? 0,
+                    'unit_price' => (float) $detail->qty > 0 ? round(((float) $detail->dpp / (float) $detail->qty), 2) : 0,
+                    'dpp' => $detail->dpp,
+                    'ppn' => $detail->ppn,
+                    'disc' => $detail->disc,
+                    'total' => $detail->total,
+                ];
+            })->toArray()
             : [];
     }
 
@@ -21,6 +35,10 @@
         $detailRows = [[
             'barang_id' => '',
             'qty' => 1,
+            'qty_level1' => 0,
+            'qty_level2' => 0,
+            'qty_level3' => 0,
+            'qty_level4' => 1,
             'unit_price' => 0,
             'dpp' => 0,
             'ppn' => 11,
@@ -78,7 +96,11 @@
                 <tr>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Harga Satuan</th>
-                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 1</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 2</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 3</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 4</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Dasar</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">DPP</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">PPN (%)</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Disc (%)</th>
@@ -93,7 +115,23 @@
                             <select name="details[{{ $index }}][barang_id]" data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                                 <option value="">Pilih barang</option>
                                 @foreach ($items as $item)
-                                    <option value="{{ $item->id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}" @selected((string) ($detail['barang_id'] ?? '') === (string) $item->id)>{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
+                                    <option
+                                        value="{{ $item->id }}"
+                                        data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}"
+                                        data-unit1-code="{{ $item->satuan1?->kode }}"
+                                        data-unit1-name="{{ $item->satuan1?->nama }}"
+                                        data-unit2-code="{{ $item->satuanDua?->kode }}"
+                                        data-unit2-name="{{ $item->satuanDua?->nama }}"
+                                        data-unit3-code="{{ $item->satuanTiga?->kode }}"
+                                        data-unit3-name="{{ $item->satuanTiga?->nama }}"
+                                        data-unit4-code="{{ $item->satuanEmpat?->kode }}"
+                                        data-unit4-name="{{ $item->satuanEmpat?->nama }}"
+                                        data-isi1="{{ $item->isi1 }}"
+                                        data-isi2="{{ $item->isi2 }}"
+                                        data-isi3="{{ $item->isi3 }}"
+                                        data-isi4="{{ $item->isi4 }}"
+                                        @selected((string) ($detail['barang_id'] ?? '') === (string) $item->id)
+                                    >{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                                 @endforeach
                             </select>
                         </td>
@@ -101,7 +139,24 @@
                             <input type="number" data-field="unit_price" value="{{ $detail['unit_price'] ?? 0 }}" min="0" step="0.01" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
                         </td>
                         <td class="px-3 py-2 align-top">
-                            <input type="number" name="details[{{ $index }}][qty]" data-field="qty" value="{{ $detail['qty'] ?? '' }}" min="0.01" step="0.01" class="qty-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="1">Isi 1</label>
+                            <input type="number" name="details[{{ $index }}][qty_level1]" data-field="qty_level1" value="{{ $detail['qty_level1'] ?? 0 }}" min="0" step="0.01" class="qty-level-input qty-level-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="1">
+                        </td>
+                        <td class="px-3 py-2 align-top">
+                            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="2">Isi 2</label>
+                            <input type="number" name="details[{{ $index }}][qty_level2]" data-field="qty_level2" value="{{ $detail['qty_level2'] ?? 0 }}" min="0" step="0.01" class="qty-level-input qty-level-2 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="2">
+                        </td>
+                        <td class="px-3 py-2 align-top">
+                            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="3">Isi 3</label>
+                            <input type="number" name="details[{{ $index }}][qty_level3]" data-field="qty_level3" value="{{ $detail['qty_level3'] ?? 0 }}" min="0" step="0.01" class="qty-level-input qty-level-3 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="3">
+                        </td>
+                        <td class="px-3 py-2 align-top">
+                            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="4">Isi 4</label>
+                            <input type="number" name="details[{{ $index }}][qty_level4]" data-field="qty_level4" value="{{ $detail['qty_level4'] ?? 0 }}" min="0" step="0.01" class="qty-level-input qty-level-4 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="4">
+                        </td>
+                        <td class="px-3 py-2 align-top">
+                            <input type="hidden" name="details[{{ $index }}][qty]" data-field="qty" value="{{ $detail['qty'] ?? 0 }}" class="qty-input">
+                            <input type="number" value="{{ $detail['qty'] ?? 0 }}" min="0" step="0.01" class="qty-base-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
                         </td>
                         <td class="px-3 py-2 align-top">
                             <input type="number" name="details[{{ $index }}][dpp]" data-field="dpp" value="{{ $detail['dpp'] ?? 0 }}" min="0" step="0.01" class="dpp-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly required>
@@ -131,7 +186,22 @@
             <select data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                 <option value="">Pilih barang</option>
                 @foreach ($items as $item)
-                    <option value="{{ $item->id }}" data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}">{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
+                    <option
+                        value="{{ $item->id }}"
+                        data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}"
+                        data-unit1-code="{{ $item->satuan1?->kode }}"
+                        data-unit1-name="{{ $item->satuan1?->nama }}"
+                        data-unit2-code="{{ $item->satuanDua?->kode }}"
+                        data-unit2-name="{{ $item->satuanDua?->nama }}"
+                        data-unit3-code="{{ $item->satuanTiga?->kode }}"
+                        data-unit3-name="{{ $item->satuanTiga?->nama }}"
+                        data-unit4-code="{{ $item->satuanEmpat?->kode }}"
+                        data-unit4-name="{{ $item->satuanEmpat?->nama }}"
+                        data-isi1="{{ $item->isi1 }}"
+                        data-isi2="{{ $item->isi2 }}"
+                        data-isi3="{{ $item->isi3 }}"
+                        data-isi4="{{ $item->isi4 }}"
+                    >{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                 @endforeach
             </select>
         </td>
@@ -139,7 +209,24 @@
             <input type="number" data-field="unit_price" min="0" step="0.01" value="0" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
         </td>
         <td class="px-3 py-2 align-top">
-            <input type="number" data-field="qty" min="0.01" step="0.01" value="1" class="qty-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="1">Isi 1</label>
+            <input type="number" data-field="qty_level1" min="0" step="0.01" value="0" class="qty-level-input qty-level-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="1">
+        </td>
+        <td class="px-3 py-2 align-top">
+            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="2">Isi 2</label>
+            <input type="number" data-field="qty_level2" min="0" step="0.01" value="0" class="qty-level-input qty-level-2 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="2">
+        </td>
+        <td class="px-3 py-2 align-top">
+            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="3">Isi 3</label>
+            <input type="number" data-field="qty_level3" min="0" step="0.01" value="0" class="qty-level-input qty-level-3 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="3">
+        </td>
+        <td class="px-3 py-2 align-top">
+            <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="4">Isi 4</label>
+            <input type="number" data-field="qty_level4" min="0" step="0.01" value="1" class="qty-level-input qty-level-4 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="4">
+        </td>
+        <td class="px-3 py-2 align-top">
+            <input type="hidden" data-field="qty" value="1" class="qty-input">
+            <input type="number" value="1" min="0" step="0.01" class="qty-base-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
         </td>
         <td class="px-3 py-2 align-top">
             <input type="number" data-field="dpp" min="0" step="0.01" value="0" class="dpp-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly required>
@@ -187,6 +274,11 @@
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2
             }).format(value);
+
+            const normalizeNumber = (value) => {
+                const number = parseFloat(value || '0');
+                return Number.isFinite(number) ? number : 0;
+            };
 
             const getSelectedGroupCustomer = () => {
                 const option = customerSelect.options[customerSelect.selectedIndex];
@@ -276,11 +368,123 @@
                 return priceRecord;
             };
 
+            const getSelectedItemOption = (row) => {
+                const barangSelect = row.querySelector('.barang-select');
+                if (!barangSelect) {
+                    return null;
+                }
+
+                return barangSelect.options[barangSelect.selectedIndex] || null;
+            };
+
+            const getItemLevels = (row) => {
+                const option = getSelectedItemOption(row);
+
+                return [1, 2, 3, 4].map((level) => ({
+                    level,
+                    code: option?.dataset[`unit${level}Code`] || '',
+                    name: option?.dataset[`unit${level}Name`] || '',
+                    factor: normalizeNumber(option?.dataset[`isi${level}`] || 0),
+                    input: row.querySelector(`.qty-level-${level}`),
+                    label: row.querySelector(`.qty-level-label[data-level-label="${level}"]`)
+                }));
+            };
+
+            const refreshQtyLevelFields = (row) => {
+                getItemLevels(row).forEach((levelData) => {
+                    if (levelData.label) {
+                        levelData.label.textContent = levelData.code || `Isi ${levelData.level}`;
+                    }
+
+                    if (!levelData.input) {
+                        return;
+                    }
+
+                    const enabled = levelData.factor > 0;
+                    levelData.input.disabled = !enabled;
+                    levelData.input.classList.toggle('bg-gray-100', !enabled);
+                    levelData.input.classList.toggle('text-gray-500', !enabled);
+
+                    if (!enabled) {
+                        levelData.input.value = 0;
+                    }
+                });
+            };
+
+            const decomposeBaseQty = (baseQty, levels) => {
+                let remaining = Math.max(0, normalizeNumber(baseQty));
+                const quantities = {
+                    1: 0,
+                    2: 0,
+                    3: 0,
+                    4: 0
+                };
+
+                levels.forEach((levelData) => {
+                    if (!levelData.factor) {
+                        return;
+                    }
+
+                    if (levelData.factor === 1) {
+                        quantities[levelData.level] = remaining;
+                        remaining = 0;
+                        return;
+                    }
+
+                    const count = Math.floor(remaining / levelData.factor);
+                    quantities[levelData.level] = count;
+                    remaining -= count * levelData.factor;
+                });
+
+                return quantities;
+            };
+
+            const syncQtyLevelsFromBase = (row, baseQty) => {
+                const levels = getItemLevels(row);
+                const quantities = decomposeBaseQty(baseQty, levels);
+
+                levels.forEach((levelData) => {
+                    if (levelData.input && !levelData.input.disabled) {
+                        levelData.input.value = quantities[levelData.level] ?? 0;
+                    }
+                });
+            };
+
+            const syncBaseQtyFromLevels = (row, changedLevel = null) => {
+                const levels = getItemLevels(row);
+                let baseQty = 0;
+
+                levels.forEach((levelData) => {
+                    if (!levelData.factor || !levelData.input || levelData.input.disabled) {
+                        return;
+                    }
+
+                    baseQty += normalizeNumber(levelData.input.value) * levelData.factor;
+                });
+
+                const qtyInput = row.querySelector('.qty-input');
+                const qtyBaseDisplay = row.querySelector('.qty-base-display');
+
+                if (qtyInput) {
+                    qtyInput.value = baseQty.toFixed(2);
+                }
+
+                if (qtyBaseDisplay) {
+                    qtyBaseDisplay.value = baseQty.toFixed(2);
+                }
+
+                if (changedLevel !== null) {
+                    syncQtyLevelsFromBase(row, baseQty);
+                }
+
+                return baseQty;
+            };
+
             const calculateRow = (row) => {
-                const qty = parseFloat(row.querySelector('.qty-input')?.value || '0');
-                const unitPrice = parseFloat(row.querySelector('.unit-price-input')?.value || '0');
-                const ppn = parseFloat(row.querySelector('.ppn-input')?.value || '0');
-                const disc = parseFloat(row.querySelector('.disc-input')?.value || '0');
+                const qty = normalizeNumber(row.querySelector('.qty-input')?.value || '0');
+                const unitPrice = normalizeNumber(row.querySelector('.unit-price-input')?.value || '0');
+                const ppn = normalizeNumber(row.querySelector('.ppn-input')?.value || '0');
+                const disc = normalizeNumber(row.querySelector('.disc-input')?.value || '0');
                 const dpp = qty * unitPrice;
                 const dppAfterDisc = Math.max(0, dpp - (dpp * disc / 100));
                 const total = dppAfterDisc + (dppAfterDisc * ppn / 100);
@@ -334,6 +538,8 @@
 
                 detailBody.querySelectorAll('tr').forEach((row) => {
                     refreshItemLabels(row);
+                    refreshQtyLevelFields(row);
+                    syncBaseQtyFromLevels(row);
                     const priceRecord = syncRowPrice(row);
                     calculateRow(row);
 
@@ -359,6 +565,8 @@
                 reindexRows();
                 window.initTomSelectIn?.(row);
                 refreshItemLabels(row);
+                refreshQtyLevelFields(row);
+                syncBaseQtyFromLevels(row);
                 syncRowPrice(row);
                 calculateRow(row);
             };
@@ -366,7 +574,7 @@
             const isDesktopInputMode = () => window.matchMedia('(min-width: 1024px)').matches;
 
             const getKeyboardFields = (row) => {
-                return Array.from(row.querySelectorAll('.barang-select, .qty-input, .ppn-input, .disc-input'))
+                return Array.from(row.querySelectorAll('.barang-select, .qty-level-input, .ppn-input, .disc-input'))
                     .filter((field) => !field.disabled && !field.hidden);
             };
 
@@ -421,6 +629,8 @@
                 if (!row) return;
 
                 if (event.target.classList.contains('barang-select')) {
+                    refreshQtyLevelFields(row);
+                    syncBaseQtyFromLevels(row);
                     const priceRecord = syncRowPrice(row);
                     calculateRow(row);
 
@@ -438,7 +648,13 @@
                 const row = event.target.closest('tr');
                 if (!row) return;
 
-                if (event.target.classList.contains('qty-input') || event.target.classList.contains('ppn-input') || event.target.classList.contains('disc-input')) {
+                if (event.target.classList.contains('qty-level-input')) {
+                    syncBaseQtyFromLevels(row, Number(event.target.dataset.level || 0));
+                    calculateRow(row);
+                    return;
+                }
+
+                if (event.target.classList.contains('ppn-input') || event.target.classList.contains('disc-input')) {
                     calculateRow(row);
                 }
             });
