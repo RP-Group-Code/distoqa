@@ -7,7 +7,7 @@ COPY . .
 RUN npm run build
 
 # Stage 2: Main PHP-FPM Application
-FROM php:8.2-fpm
+FROM php:8.3-fpm
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
