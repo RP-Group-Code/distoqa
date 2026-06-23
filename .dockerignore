@@ -1,7 +1,8 @@
 .git
 .github
 node_modules
-vendor
+vendor/
+!vendor/DataTables/
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/testing/*
@@ -12,6 +13,5 @@ storage/logs/*
 .phpunit.result.cache
 docker-compose.yml
 Dockerfile
-docker/
 README.md
 tests/

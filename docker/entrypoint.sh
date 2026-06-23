@@ -3,6 +3,13 @@
 # Exit immediately if a command exits with a non-zero status
 set -e
 
+# Clear host-cached configuration and bootstrap files if they exist
+echo "Clearing host-cached bootstrap files..."
+rm -f bootstrap/cache/config.php
+rm -f bootstrap/cache/routes-v7.php
+rm -f bootstrap/cache/packages.php
+rm -f bootstrap/cache/services.php
+
 # Run standard Laravel initialization steps
 echo "Caching configuration..."
 php artisan config:cache
