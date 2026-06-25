@@ -35,7 +35,7 @@ class ItemController extends Controller
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Store a newly creatGit Push origin mained resource in storage.
      */
     public function store(Request $request)
     {

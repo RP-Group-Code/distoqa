@@ -5,7 +5,7 @@
                 <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h1 class="text-xl font-semibold text-gray-900">Customer</h1>
-                        <p class="text-sm text-gray-500">Master data customer per group customer</p>
+                        <p class="text-sm text-gray-500">Master data group customer customer</p>
                     </div>
 
                     <a href="{{ route('customers.create') }}" class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700">Tambah Customer</a>
