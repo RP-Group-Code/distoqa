@@ -399,7 +399,7 @@ class StockMutationSync
         return ['TRX0000', $date->format('ymd') ?: $defaultDateCode];
     }
 
-    private static function loadedQuantitiesBySalesOrder(int $salesOrderId)
+    public static function loadedQuantitiesBySalesOrder(int $salesOrderId)
     {
         return DB::table('load_barang_head')
             ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
