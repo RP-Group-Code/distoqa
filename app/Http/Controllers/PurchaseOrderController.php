@@ -63,6 +63,7 @@ class PurchaseOrderController extends Controller
         DB::transaction(function () use ($validated): void {
             $purchaseOrder = PurchaseOrder::create([
                 'supplier_id' => $validated['supplier_id'],
+                'cabang_id' => $validated['cabang_id'] ?? null,
                 'doc_no' => $this->generateDocNo(),
                 'status' => 'draft',
                 'created_by' => Auth::id(),
@@ -129,6 +130,7 @@ class PurchaseOrderController extends Controller
         DB::transaction(function () use ($purchaseOrder, $validated): void {
             $purchaseOrder->update([
                 'supplier_id' => $validated['supplier_id'],
+                'cabang_id' => $validated['cabang_id'] ?? null,
                 'status' => $validated['status'],
                 'due_date' => $validated['due_date'] ?? null,
                 'currency' => $validated['currency'] ?? 'IDR',
@@ -215,6 +217,7 @@ class PurchaseOrderController extends Controller
     {
         $validated = $request->validate([
             'supplier_id' => ['required', 'exists:supplier,id'],
+            'cabang_id' => ['nullable', 'exists:cabang,id'],
             'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
             'due_date' => ['nullable', 'date'],
             'currency' => ['nullable', 'string', 'max:10'],
@@ -281,6 +284,7 @@ class PurchaseOrderController extends Controller
 
         return [
             'suppliers' => Supplier::query()->orderBy('nama')->get(['id', 'nama']),
+            'cabangs' => \App\Models\Cabang::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
             'items' => $items,
             'itemQtyBreakdowns' => $itemBreakdowns,
             'purchasePrices' => PurchasePrice::query()

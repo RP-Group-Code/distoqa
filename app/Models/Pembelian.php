@@ -15,12 +15,18 @@ class Pembelian extends Model
 
     protected $fillable = [
         'supplier_id',
+        'cabang_id',
         'purchase_order_head_id',
         'purchase_invoice_head_id',
         'doc_no',
         'status',
         'overdue_date',
     ];
+
+    public function cabang(): BelongsTo
+    {
+        return $this->belongsTo(Cabang::class, 'cabang_id');
+    }
 
     public function supplier(): BelongsTo
     {

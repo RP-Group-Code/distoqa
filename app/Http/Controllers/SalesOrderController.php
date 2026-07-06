@@ -64,6 +64,8 @@ class SalesOrderController extends Controller
         DB::transaction(function () use ($validated): void {
             $salesOrder = SalesOrder::create([
                 'customer_id' => $validated['customer_id'],
+                'salesman_id' => $validated['salesman_id'] ?? null,
+                'cabang_id' => $validated['cabang_id'] ?? null,
                 'doc_no' => $this->generateDocNo(),
                 'status' => 'draft',
                 'created_by' => Auth::id(),
@@ -106,6 +108,8 @@ class SalesOrderController extends Controller
         DB::transaction(function () use ($salesOrder, $validated): void {
             $salesOrder->update([
                 'customer_id' => $validated['customer_id'],
+                'salesman_id' => $validated['salesman_id'] ?? null,
+                'cabang_id' => $validated['cabang_id'] ?? null,
                 'status' => $validated['status'],
             ]);
 
@@ -179,6 +183,8 @@ class SalesOrderController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
+            'salesman_id' => ['nullable', 'exists:salesman,id'],
+            'cabang_id' => ['nullable', 'exists:cabang,id'],
             'status' => ['required', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
@@ -329,6 +335,8 @@ class SalesOrderController extends Controller
                 ->with('groupCustomer:id,kode,nama')
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
+            'salesmen' => \App\Models\Salesman::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
+            'cabangs' => \App\Models\Cabang::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
             'items' => $items,
             'itemQtyBreakdowns' => $itemBreakdowns,
             'itemStockLabels' => $itemStockLabels,

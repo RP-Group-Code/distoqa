@@ -114,6 +114,19 @@
     </div>
 </div>
 
+<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
+    <div>
+        <x-label for="cabang_id" value="Cabang" />
+        <select id="cabang_id" name="cabang_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih cabang">
+            <option value="">Pilih cabang</option>
+            @foreach ($cabangs as $cabang)
+                <option value="{{ $cabang->id }}" @selected((string) old('cabang_id', $purchaseOrder->cabang_id ?? '') === (string) $cabang->id)>{{ $cabang->nama }} {{ $cabang->kode ? '(' . $cabang->kode . ')' : '' }}</option>
+            @endforeach
+        </select>
+        <x-input-error for="cabang_id" class="mt-2" />
+    </div>
+</div>
+
 <div class="mt-6">
     <div class="mb-2 flex items-center justify-between">
         <h2 class="text-sm font-semibold text-gray-900">Detail Barang</h2>
