@@ -101,7 +101,7 @@ class SalesOrderController extends Controller
 
     public function update(Request $request, SalesOrder $salesOrder): RedirectResponse
     {
-        $validated = $this->validateSalesOrder($request);
+        $validated = $this->validateSalesOrder($request, $salesOrder);
 
         DB::transaction(function () use ($salesOrder, $validated): void {
             $salesOrder->update([
@@ -175,7 +175,7 @@ class SalesOrderController extends Controller
             ->with('success', count($validated['ids']).' Sales Order berhasil diubah status.');
     }
 
-    protected function validateSalesOrder(Request $request): array
+    protected function validateSalesOrder(Request $request, ?SalesOrder $salesOrder = null): array
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
@@ -194,11 +194,50 @@ class SalesOrderController extends Controller
 
         $validated['details'] = $this->normalizeDetailQuantities($validated['details']);
 
+        $requestedQty = [];
         foreach ($validated['details'] as $index => $detail) {
-            if ((float) ($detail['qty'] ?? 0) <= 0) {
+            $qty = (float) ($detail['qty'] ?? 0);
+            if ($qty <= 0) {
                 throw ValidationException::withMessages([
                     "details.$index.qty" => 'Qty barang harus lebih besar dari 0.',
                 ]);
+            }
+            $barangId = (int) $detail['barang_id'];
+            $requestedQty[$barangId] = ($requestedQty[$barangId] ?? 0) + $qty;
+        }
+
+        $warehouse = \App\Models\Warehouse::where('kode', 'GDG-M01')->first();
+        if ($warehouse) {
+            $barangIds = array_keys($requestedQty);
+            $stocks = \App\Models\Stock::where('gudang_id', $warehouse->id)
+                ->whereIn('barang_id', $barangIds)
+                ->pluck('qty_available', 'barang_id');
+
+            $previouslyReserved = [];
+            if ($salesOrder && $salesOrder->status !== 'cancelled') {
+                $loadedQuantities = \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
+                foreach ($salesOrder->details as $detail) {
+                    $barangId = (int) $detail->barang_id;
+                    $loaded = (float) $loadedQuantities->get($barangId, 0);
+                    $reserveQty = max(0, (float) $detail->qty - $loaded);
+                    $previouslyReserved[$barangId] = ($previouslyReserved[$barangId] ?? 0) + $reserveQty;
+                }
+            }
+
+            foreach ($validated['details'] as $index => $detail) {
+                $barangId = (int) $detail['barang_id'];
+                $requested = $requestedQty[$barangId];
+                
+                $available = (float) ($stocks[$barangId] ?? 0);
+                $reserved = (float) ($previouslyReserved[$barangId] ?? 0);
+                $effectiveAvailable = $available + $reserved;
+
+                if ($requested > $effectiveAvailable) {
+                    $itemName = Item::find($barangId)->nama ?? 'Barang';
+                    throw ValidationException::withMessages([
+                        "details.$index.qty" => "Stok tidak mencukupi untuk {$itemName}. Tersedia: {$effectiveAvailable}, Diminta: {$requested}.",
+                    ]);
+                }
             }
         }
 
@@ -230,10 +269,59 @@ class SalesOrderController extends Controller
             ]);
 
         $itemBreakdowns = [];
+        $itemStockLabels = [];
+        $itemAvailableStocks = [];
+
+        $warehouse = \App\Models\Warehouse::where('kode', 'GDG-M01')->first();
+        $stocks = [];
+        if ($warehouse) {
+            $stocks = \App\Models\Stock::where('gudang_id', $warehouse->id)
+                ->pluck('qty_available', 'barang_id')
+                ->all();
+        }
+
+        $previouslyReserved = [];
+        if ($salesOrder && $salesOrder->status !== 'cancelled') {
+            $loadedQuantities = \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
+            foreach ($salesOrder->details as $detail) {
+                $barangId = (int) $detail->barang_id;
+                $loaded = (float) $loadedQuantities->get($barangId, 0);
+                $reserveQty = max(0, (float) $detail->qty - $loaded);
+                $previouslyReserved[$barangId] = ($previouslyReserved[$barangId] ?? 0) + $reserveQty;
+            }
+        }
 
         foreach ($items as $item) {
             $qty = (float) ($selectedQuantities[$item->id] ?? 0);
             $itemBreakdowns[$item->id] = $this->decomposeQtyByLevels($item, $qty);
+
+            $available = (float) ($stocks[$item->id] ?? 0);
+            $reserved = (float) ($previouslyReserved[$item->id] ?? 0);
+            $effectiveAvailable = $available + $reserved;
+
+            $availableBreakdown = $this->decomposeQtyByLevels($item, $effectiveAvailable);
+            
+            $labelParts = [];
+            if ($item->satuan1 && $availableBreakdown['qty_level1'] > 0) {
+                $labelParts[] = strtoupper($item->satuan1->nama) . ' : ' . $availableBreakdown['qty_level1'];
+            }
+            if ($item->satuanDua && $availableBreakdown['qty_level2'] > 0) {
+                $labelParts[] = strtoupper($item->satuanDua->nama) . ' : ' . $availableBreakdown['qty_level2'];
+            }
+            if ($item->satuanTiga && $availableBreakdown['qty_level3'] > 0) {
+                $labelParts[] = strtoupper($item->satuanTiga->nama) . ' : ' . $availableBreakdown['qty_level3'];
+            }
+            if ($item->satuanEmpat && $availableBreakdown['qty_level4'] > 0) {
+                $labelParts[] = strtoupper($item->satuanEmpat->nama) . ' : ' . $availableBreakdown['qty_level4'];
+            }
+            
+            if ($effectiveAvailable <= 0) {
+                $itemStockLabels[$item->id] = 'Stok Kosong';
+            } else {
+                $itemStockLabels[$item->id] = empty($labelParts) ? $effectiveAvailable : implode(' / ', $labelParts);
+            }
+            
+            $itemAvailableStocks[$item->id] = $availableBreakdown;
         }
 
         return [
@@ -243,6 +331,8 @@ class SalesOrderController extends Controller
                 ->get(['id', 'nama', 'group_customer_id']),
             'items' => $items,
             'itemQtyBreakdowns' => $itemBreakdowns,
+            'itemStockLabels' => $itemStockLabels,
+            'itemAvailableStocks' => $itemAvailableStocks,
             'salesPrices' => SalesPrice::query()
                 ->orderByDesc('berlaku_mulai')
                 ->orderByDesc('id')

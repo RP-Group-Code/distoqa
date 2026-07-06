@@ -118,6 +118,7 @@
                                     <option
                                         value="{{ $item->id }}"
                                         data-base-label="{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}"
+                                        data-stock-label="{{ $itemStockLabels[$item->id] ?? 'Stok Kosong' }}"
                                         data-unit1-code="{{ $item->satuan1?->kode }}"
                                         data-unit1-name="{{ $item->satuan1?->nama }}"
                                         data-unit2-code="{{ $item->satuanDua?->kode }}"
@@ -130,10 +131,15 @@
                                         data-isi2="{{ $item->isi2 }}"
                                         data-isi3="{{ $item->isi3 }}"
                                         data-isi4="{{ $item->isi4 }}"
+                                        data-stock1="{{ $itemAvailableStocks[$item->id]['qty_level1'] ?? 0 }}"
+                                        data-stock2="{{ $itemAvailableStocks[$item->id]['qty_level2'] ?? 0 }}"
+                                        data-stock3="{{ $itemAvailableStocks[$item->id]['qty_level3'] ?? 0 }}"
+                                        data-stock4="{{ $itemAvailableStocks[$item->id]['qty_level4'] ?? 0 }}"
                                         @selected((string) ($detail['barang_id'] ?? '') === (string) $item->id)
                                     >{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                                 @endforeach
                             </select>
+                            <div class="mt-1 text-[11px] font-medium text-gray-500 stock-info-label"></div>
                         </td>
                         <td class="px-3 py-2 align-top">
                             <input type="number" data-field="unit_price" value="{{ $detail['unit_price'] ?? 0 }}" min="0" step="0.01" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
@@ -343,6 +349,10 @@
 
             const refreshItemLabels = (row) => {
                 const groupCustomerId = getSelectedGroupCustomer().id;
+                const barangSelect = row.querySelector('.barang-select');
+                const selectedOption = barangSelect?.options[barangSelect.selectedIndex];
+                const stockLabelDiv = row.querySelector('.stock-info-label');
+
                 row.querySelectorAll('.barang-select option').forEach((option) => {
                     if (!option.value) {
                         option.textContent = 'Pilih barang';
@@ -353,6 +363,14 @@
                     const priceRecord = pickPriceRecord(option.value, groupCustomerId);
                     option.textContent = `${baseLabel} | ${priceRecord ? formatNumber(Number(priceRecord.harga || 0)) : '-'}`;
                 });
+                
+                if (stockLabelDiv) {
+                    if (selectedOption && selectedOption.value) {
+                        stockLabelDiv.textContent = 'Tersedia: ' + (selectedOption.dataset.stockLabel || '-');
+                    } else {
+                        stockLabelDiv.textContent = '';
+                    }
+                }
             };
 
             const syncRowPrice = (row) => {
@@ -385,6 +403,7 @@
                     code: option?.dataset[`unit${level}Code`] || '',
                     name: option?.dataset[`unit${level}Name`] || '',
                     factor: normalizeNumber(option?.dataset[`isi${level}`] || 0),
+                    stock: option?.dataset[`stock${level}`] ?? '',
                     input: row.querySelector(`.qty-level-${level}`),
                     label: row.querySelector(`.qty-level-label[data-level-label="${level}"]`)
                 }));
@@ -393,7 +412,11 @@
             const refreshQtyLevelFields = (row) => {
                 getItemLevels(row).forEach((levelData) => {
                     if (levelData.label) {
-                        levelData.label.textContent = levelData.code || `Isi ${levelData.level}`;
+                        let text = levelData.code || `Isi ${levelData.level}`;
+                        if (levelData.factor > 0 && levelData.stock !== '') {
+                            text += ` (${levelData.stock})`;
+                        }
+                        levelData.label.textContent = text;
                     }
 
                     if (!levelData.input) {
@@ -629,6 +652,7 @@
                 if (!row) return;
 
                 if (event.target.classList.contains('barang-select')) {
+                    refreshItemLabels(row);
                     refreshQtyLevelFields(row);
                     syncBaseQtyFromLevels(row);
                     const priceRecord = syncRowPrice(row);

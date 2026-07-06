@@ -99,6 +99,51 @@
             </div>
         </div>
 
+        <script type="module">
+            document.addEventListener('DOMContentLoaded', () => {
+                if (window.Swal) {
+                    const Toast = window.Swal.mixin({
+                        toast: true,
+                        position: 'top',
+                        showConfirmButton: false,
+                        timer: 5000,
+                        timerProgressBar: true,
+                        showCloseButton: true,
+                        didOpen: (toast) => {
+                            toast.addEventListener('mouseenter', window.Swal.stopTimer)
+                            toast.addEventListener('mouseleave', window.Swal.resumeTimer)
+                        }
+                    });
+
+                    @if (session('success'))
+                        Toast.fire({
+                            icon: 'success',
+                            title: {!! json_encode(session('success')) !!}
+                        });
+                    @endif
+
+                    @if (session('error'))
+                        Toast.fire({
+                            icon: 'error',
+                            title: {!! json_encode(session('error')) !!}
+                        });
+                    @endif
+
+                    @if ($errors->any())
+                        Toast.fire({
+                            icon: 'error',
+                            title: 'Terdapat Kesalahan',
+                            html: `<ul style="text-align: left; margin: 0; padding-left: 15px; font-size: 0.9em; list-style-type: disc;">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>`
+                        });
+                    @endif
+                }
+            });
+        </script>
+
         @stack('modals')
 
         @stack('scripts')
