@@ -139,7 +139,7 @@
                                     >{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                                 @endforeach
                             </select>
-                            <div class="mt-1 text-[11px] font-medium text-gray-500 stock-info-label"></div>
+                            <div class="mt-1 text-[12px] font-medium text-gray-500 stock-info-label"></div>
                         </td>
                         <td class="px-3 py-2 align-top">
                             <input type="number" data-field="unit_price" value="{{ $detail['unit_price'] ?? 0 }}" min="0" step="0.01" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
@@ -207,9 +207,15 @@
                         data-isi2="{{ $item->isi2 }}"
                         data-isi3="{{ $item->isi3 }}"
                         data-isi4="{{ $item->isi4 }}"
+                        data-stock-label="{{ $itemStockLabels[$item->id] ?? 'Stok Kosong' }}"
+                        data-stock1="{{ $itemAvailableStocks[$item->id]['qty_level1'] ?? 0 }}"
+                        data-stock2="{{ $itemAvailableStocks[$item->id]['qty_level2'] ?? 0 }}"
+                        data-stock3="{{ $itemAvailableStocks[$item->id]['qty_level3'] ?? 0 }}"
+                        data-stock4="{{ $itemAvailableStocks[$item->id]['qty_level4'] ?? 0 }}"
                     >{{ $item->nama }}{{ $item->sku ? ' (' . $item->sku . ')' : '' }}</option>
                 @endforeach
             </select>
+            <div class="mt-1 text-[12px] font-medium text-gray-500 stock-info-label"></div>
         </td>
         <td class="px-3 py-2 align-top">
             <input type="number" data-field="unit_price" min="0" step="0.01" value="0" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
@@ -366,7 +372,7 @@
                 
                 if (stockLabelDiv) {
                     if (selectedOption && selectedOption.value) {
-                        stockLabelDiv.textContent = 'Tersedia: ' + (selectedOption.dataset.stockLabel || '-');
+                        stockLabelDiv.textContent = 'TERSEDIA : ' + (selectedOption.dataset.stockLabel || '-');
                     } else {
                         stockLabelDiv.textContent = '';
                     }
