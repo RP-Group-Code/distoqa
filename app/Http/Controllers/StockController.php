@@ -59,6 +59,7 @@ class StockController extends Controller
         ]);
     }
 
+    // awd
     public function update(Request $request, Stock $stock): RedirectResponse
     {
         $validated = $request->validate([
