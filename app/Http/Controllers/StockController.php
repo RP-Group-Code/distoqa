@@ -36,7 +36,7 @@ class StockController extends Controller
             ->groupBy('stok_barang.barang_id')
             ->orderBy('barang.nama')
             ->get();
-
+  
         $stockWarehouseMap = Stock::query()
             ->selectRaw('barang_id, gudang_id, (qty_available + qty_reserved) as subtotal_qty')
             ->get()
