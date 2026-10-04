@@ -3,10 +3,19 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import TomSelect from 'tom-select';
 import 'tom-select/dist/css/tom-select.css';
-import dataTablesScriptUrl from '../../vendor/DataTables/datatables.js?url';
-import '../../vendor/DataTables/datatables.css';
+import DataTable from 'datatables.net-dt';
+import 'datatables.net-responsive-dt';
+import 'datatables.net-buttons-dt';
+import 'datatables.net-buttons/js/buttons.html5.mjs';
+import JSZip from 'jszip';
+import pdfMake from 'pdfmake/build/pdfmake';
+import pdfFonts from 'pdfmake/build/vfs_fonts';
 
-window.Swal = Swal;
+window.DataTable = DataTable;
+window.JSZip = JSZip;
+pdfMake.vfs = pdfFonts.vfs;
+window.pdfMake = pdfMake;
+
 
 const CRUD_KEYWORDS = {
     create: ['create', 'tambah', 'simpan', 'add', 'store', 'buat'],
@@ -354,27 +363,7 @@ function initDistoqaDataTables(root = document) {
 window.initDistoqaDataTables = initDistoqaDataTables;
 
 function loadDataTablesBundle() {
-    return new Promise((resolve, reject) => {
-        if (window.DataTable) {
-            resolve();
-            return;
-        }
-
-        const existing = document.querySelector('script[data-datatable-bundle="1"]');
-        if (existing) {
-            existing.addEventListener('load', resolve, { once: true });
-            existing.addEventListener('error', reject, { once: true });
-            return;
-        }
-
-        const script = document.createElement('script');
-        script.src = dataTablesScriptUrl;
-        script.async = true;
-        script.dataset.datatableBundle = '1';
-        script.addEventListener('load', resolve, { once: true });
-        script.addEventListener('error', reject, { once: true });
-        document.head.appendChild(script);
-    });
+    return Promise.resolve();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
