@@ -5,11 +5,14 @@ use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\GoodStockController;
 use App\Http\Controllers\GroupCustomerController;
+use App\Http\Controllers\HumanCapitalUserController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
+use App\Http\Controllers\JobPositionController;
 use App\Http\Controllers\OtpGateController;
 use App\Http\Controllers\PembelianController;
 use App\Http\Controllers\PenjualanController;
@@ -46,6 +49,12 @@ Route::middleware([
     Route::post('/two-factor/setup/confirm', [TwoFactorSetupController::class, 'confirm'])->name('twofactor.setup.confirm');
 
     Route::middleware('twofactor.enforced')->group(function () {
+        Route::prefix('human-capital')->name('human-capital.')->middleware('role.access')->group(function () {
+            Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
+            Route::resource('employees', EmployeeController::class);
+            Route::resource('positions', JobPositionController::class)->except('show');
+        });
+
         Route::get('/dashboard', function () {
             return view('dashboard');
         })->name('dashboard');

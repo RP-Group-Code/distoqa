@@ -41,6 +41,7 @@
                 $profileMenuActive =
                     request()->routeIs('profile.*') || request()->routeIs('twofactor.setup', 'twofactor.setup.*');
                 $teamsMenuActive = request()->routeIs('teams.show') || request()->routeIs('teams.create');
+                $humanCapitalMenuActive = request()->routeIs('human-capital.*');
                 $barangMenuActive =
                     request()->routeIs('items.*') ||
                     request()->routeIs('item-groups.*') ||
@@ -438,6 +439,31 @@
                                         <span>Hutang</span>
                                     </a>
                                 </li>
+                            </ul>
+                        </li>
+                    @endif
+                    @if ($hasEnabledTwoFactor && $isAdmin)
+                        <li
+                            x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan'])"
+                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan']) }"
+                        >
+                            <button type="button" @click="open = !open" :aria-expanded="open"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $humanCapitalMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                                <span>Managed Human Capital</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                @foreach (['users' => 'Manage User', 'employees' => 'Manage Pegawai', 'positions' => 'Manage Jabatan'] as $section => $label)
+                                    @if ($section !== 'users' || $authUser->isPowerAdmin())
+                                        <li x-show="matches(@js([$label, $section === 'users' ? 'Teams' : $label]))">
+                                            <a href="{{ route('human-capital.'.$section.'.index') }}"
+                                                class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('human-capital.'.$section.'.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">{{ $label }}</a>
+                                        </li>
+                                    @endif
+                                @endforeach
                             </ul>
                         </li>
                     @endif
