@@ -1,0 +1,16 @@
+services:
+  app:
+    develop:
+      watch:
+        - action: rebuild
+          path: .
+          # Docker Compose also applies the rules in .dockerignore.
+          ignore:
+            - .git/
+            - .vscode/
+            - .idea/
+            - .DS_Store
+            - README.md
+            - AGENTS.md
+            - docs/
+            - tests/

@@ -23,7 +23,7 @@
                         'Email' => $employee->email,
                         'Tanggal Masuk' => $employee->tanggal_masuk?->format('d/m/Y'),
                         'Grade' => $employee->grade,
-                        'Branch Kantor' => $employee->branch,
+                        'Branch Kantor' => $employee->officeBranch?->nama ?? $employee->branch,
                         'Salary' => 'Rp '.number_format((float) $employee->salary, 2, ',', '.'),
                         'Tunjangan' => 'Rp '.number_format((float) $employee->tunjangan, 2, ',', '.'),
                         'Status' => $employee->status === 'active' ? 'Aktif' : 'Tidak Aktif',
@@ -34,10 +34,15 @@
                 </dl>
                 <div class="mt-8 border-t border-gray-100 pt-5">
                     <p class="mb-3 text-sm text-gray-500">Untuk pegawai yang sudah tidak bekerja, gunakan status Tidak Aktif agar data tetap tersimpan.</p>
-                    <form method="POST" action="{{ route('human-capital.employees.destroy', $employee) }}" onsubmit="return confirm('Hapus permanen data pegawai ini? Akun user tetap tersimpan.')">
-                        @csrf @method('DELETE')
-                        <button class="rounded-md border border-rose-200 px-3 py-2 text-sm font-medium text-rose-600">Hapus Pegawai</button>
-                    </form>
+                    @if ($employee->transfers_count > 0)
+                        <a href="{{ route('human-capital.transfers.index', ['pegawai_id' => $employee->id]) }}" class="text-sm font-medium text-indigo-600">Lihat riwayat mutasi</a>
+                        <p class="mt-2 text-sm text-gray-500">Pegawai dengan riwayat mutasi tidak dapat dihapus.</p>
+                    @else
+                        <form method="POST" action="{{ route('human-capital.employees.destroy', $employee) }}" onsubmit="return confirm('Hapus permanen data pegawai ini? Akun user tetap tersimpan.')">
+                            @csrf @method('DELETE')
+                            <button class="rounded-md border border-rose-200 px-3 py-2 text-sm font-medium text-rose-600">Hapus Pegawai</button>
+                        </form>
+                    @endif
                 </div>
             </div>
         </div>

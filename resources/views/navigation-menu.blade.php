@@ -440,13 +440,14 @@
                                     </a>
                                 </li>
                             </ul>
+                            
                         </li>
                     @endif
                     @if ($hasEnabledTwoFactor && $isAdmin)
                         <li
                             x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
-                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan'])"
-                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan']) }"
+                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal'])"
+                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal']) }"
                         >
                             <button type="button" @click="open = !open" :aria-expanded="open"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $humanCapitalMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
@@ -456,9 +457,9 @@
                                 </svg>
                             </button>
                             <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                @foreach (['users' => 'Manage User', 'employees' => 'Manage Pegawai', 'positions' => 'Manage Jabatan'] as $section => $label)
+                                @foreach (['users' => 'Manage User', 'employees' => 'Manage Pegawai', 'positions' => 'Manage Jabatan', 'branches' => 'E-Branch', 'organization-chart' => 'Struktur Organisasi', 'transfers' => 'Mutasi Pegawai'] as $section => $label)
                                     @if ($section !== 'users' || $authUser->isPowerAdmin())
-                                        <li x-show="matches(@js([$label, $section === 'users' ? 'Teams' : $label]))">
+                                        <li x-show="matches(@js([$label, $section === 'users' ? 'Teams' : ($section === 'branches' ? 'Cabang' : ($section === 'organization-chart' ? 'Bagan' : $label)), $section === 'transfers' ? 'Rotasi' : '', $section === 'transfers' ? 'Vertikal' : '']))">
                                             <a href="{{ route('human-capital.'.$section.'.index') }}"
                                                 class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('human-capital.'.$section.'.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">{{ $label }}</a>
                                         </li>

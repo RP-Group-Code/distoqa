@@ -14,6 +14,16 @@
                         @foreach (['kode' => 'Kode Jabatan', 'nama' => 'Nama Jabatan'] as $field => $label)
                             <div><x-label :for="$field" :value="$label.' *'" /><x-input :id="$field" :name="$field" :value="old($field, $position->$field)" :maxlength="$field === 'kode' ? 100 : 255" required class="mt-1 block w-full" /></div>
                         @endforeach
+                        <div class="sm:col-span-2">
+                            <x-label for="kategori" value="Kategori Jabatan *" />
+                            <select id="kategori" name="kategori" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                <option value="">Pilih kategori jabatan</option>
+                                @foreach (App\Models\JobPosition::EMPLOYMENT_CATEGORIES as $value => $rule)
+                                    <option value="{{ $value }}" @selected(old('kategori', $position->kategori) === $value)>{{ $rule['label'] }} — Grade {{ $rule['grade_min'] }}–{{ $rule['grade_max'] }}</option>
+                                @endforeach
+                            </select>
+                            <p class="mt-1 text-xs text-gray-500">Kategori menentukan pilihan grade dan format NIP pegawai yang menggunakan jabatan ini.</p>
+                        </div>
                         @foreach (['deskripsi' => 'Deskripsi', 'tanggung_jawab' => 'Tanggung Jawab'] as $field => $label)
                             <div class="sm:col-span-2">
                                 <x-label :for="$field" :value="$label" />

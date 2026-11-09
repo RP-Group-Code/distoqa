@@ -1,11 +1,13 @@
 <?php
 
 use App\Http\Controllers\BadStockController;
+use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeTransferController;
 use App\Http\Controllers\GoodStockController;
 use App\Http\Controllers\GroupCustomerController;
 use App\Http\Controllers\HumanCapitalUserController;
@@ -14,6 +16,7 @@ use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
 use App\Http\Controllers\JobPositionController;
 use App\Http\Controllers\OtpGateController;
+use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PembelianController;
 use App\Http\Controllers\PenjualanController;
 use App\Http\Controllers\ReturnStockController;
@@ -53,6 +56,10 @@ Route::middleware([
             Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
             Route::resource('employees', EmployeeController::class);
             Route::resource('positions', JobPositionController::class)->except('show');
+            Route::resource('branches', BranchController::class)->only(['index', 'create', 'store', 'edit', 'update']);
+            Route::get('organization-chart', [OrganizationChartController::class, 'index'])->name('organization-chart.index');
+            Route::get('transfers/options', [EmployeeTransferController::class, 'options'])->name('transfers.options');
+            Route::resource('transfers', EmployeeTransferController::class)->only(['index', 'create', 'store']);
         });
 
         Route::get('/dashboard', function () {

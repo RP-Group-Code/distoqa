@@ -68,6 +68,7 @@ class JobPositionController extends Controller
         return $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('jabatan', 'kode')->ignore($position?->id)],
             'nama' => ['required', 'string', 'max:255'],
+            'kategori' => ['required', Rule::in(array_keys(JobPosition::EMPLOYMENT_CATEGORIES))],
             'deskripsi' => ['nullable', 'string', 'max:5000'],
             'tanggung_jawab' => ['nullable', 'string', 'max:5000'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
