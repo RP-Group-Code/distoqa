@@ -1,9 +1,13 @@
 <div>
+    @php
+        $branchMembers = $team->users->where('cabang_id', $team->cabang_id);
+    @endphp
     @if (Gate::check('addTeamMember', $team))
         @php
             $existingMemberIds = $team->users->pluck('id')->push($team->owner->id)->unique()->values();
             $availableUsers = \App\Models\User::query()
                 ->whereNotIn('id', $existingMemberIds)
+                ->where('cabang_id', $team->cabang_id)
                 ->with('appRole:id,name')
                 ->orderBy('name')
                 ->get(['id', 'name', 'username', 'email', 'role_id']);
@@ -136,7 +140,7 @@
         </div>
     @endif
 
-    @if ($team->users->isNotEmpty())
+    @if ($branchMembers->isNotEmpty())
         <x-section-border />
 
         <!-- Manage Team Members -->
@@ -153,7 +157,7 @@
                 <!-- Team Member List -->
                 <x-slot name="content">
                     <div class="space-y-6">
-                        @foreach ($team->users->sortBy('name') as $user)
+                        @foreach ($branchMembers->sortBy('name') as $user)
                             <div class="flex items-center justify-between">
                                 <div class="flex items-center">
                                     <img class="size-8 rounded-full object-cover" src="{{ $user->profile_photo_url }}" alt="{{ $user->name }}">

@@ -1,5 +1,6 @@
 @php
     $editing = isset($warehouse);
+    $selectedBranches = array_map('strval', array_filter((array) old('cabang_ids', old('branch_selection') ? [] : $branchIds), 'is_scalar'));
 @endphp
 
 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -16,16 +17,29 @@
     </div>
 
     <div class="md:col-span-2">
-        <x-label for="cabang_id" value="Cabang" />
-        <select id="cabang_id" name="cabang_id" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-            <option value="">- Pilih Cabang (Opsional) -</option>
-            @foreach ($branches as $branch)
-                <option value="{{ $branch->id }}" @selected(old('cabang_id', $warehouse->cabang_id ?? '') == $branch->id)>
-                    {{ $branch->nama }} ({{ $branch->kode }})
-                </option>
-            @endforeach
-        </select>
-        <x-input-error for="cabang_id" class="mt-2" />
+        <x-label for="warehouse-branches" value="Cabang" />
+        @if ($assignBranches)
+            <input type="hidden" name="branch_selection" value="1">
+            <select id="warehouse-branches" name="{{ $multipleBranches ? 'cabang_ids[]' : 'cabang_id' }}"
+                @if ($multipleBranches) multiple @endif data-placeholder="Cari cabang" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                @unless ($multipleBranches)
+                    <option value="">Pilih cabang (opsional)</option>
+                @endunless
+                @foreach ($branches as $branch)
+                    <option value="{{ $branch->id }}" @selected(in_array((string) $branch->id, $selectedBranches, true))>
+                        {{ $branch->nama }} ({{ $branch->kode }})
+                    </option>
+                @endforeach
+            </select>
+            @if ($multipleBranches)
+                <p class="mt-1 text-sm text-gray-500">Pilih satu atau beberapa cabang yang memakai gudang ini.</p>
+            @endif
+        @else
+            <x-input id="warehouse-branches" type="text" class="mt-1 block w-full bg-gray-50" :value="$branchName" readonly />
+        @endif
+        @if ($sharedWarehouse)
+            <p class="mt-1 text-sm text-gray-500">Perubahan kode, nama, atau status berlaku untuk semua cabang yang memakai gudang ini.</p>
+        @endif
     </div>
 
     @if ($editing)

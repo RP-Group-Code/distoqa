@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Model;
@@ -10,6 +11,8 @@ use Illuminate\Support\Facades\Auth;
 
 class PurchaseOrder extends Model
 {
+    use BelongsToBranch;
+
     use SoftDeletes;
 
     protected $table = 'purchase_order_head';

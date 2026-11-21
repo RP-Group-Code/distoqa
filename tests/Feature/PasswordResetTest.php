@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
@@ -12,6 +13,47 @@ use Tests\TestCase;
 class PasswordResetTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_login_shows_forgot_password_link(): void
+    {
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee(route('password.request'))
+            ->assertSee('Lupa password?');
+    }
+
+    public function test_reset_email_contains_link_and_expiration(): void
+    {
+        $user = User::factory()->make();
+        $notification = new ResetPassword('test-token');
+        $mail = $notification->toMail($user);
+
+        $this->assertSame(['mail'], $notification->via($user));
+        $this->assertSame('Reset Password Distoqa', $mail->subject);
+        $this->assertSame(route('password.reset', [
+            'token' => 'test-token',
+            'email' => $user->email,
+        ]), $mail->actionUrl);
+        $this->assertContains(
+            'Tautan ini berlaku selama '.config('auth.passwords.users.expire').' menit.',
+            $mail->outroLines
+        );
+    }
+
+    public function test_invalid_token_cannot_change_password(): void
+    {
+        $user = User::factory()->create();
+        $originalPassword = $user->password;
+
+        $this->post('/reset-password', [
+            'token' => 'invalid-token',
+            'email' => $user->email,
+            'password' => 'new-password',
+            'password_confirmation' => 'new-password',
+        ])->assertSessionHasErrors('email');
+
+        $this->assertSame($originalPassword, $user->fresh()->password);
+    }
 
     public function test_reset_password_link_screen_can_be_rendered(): void
     {
@@ -82,11 +124,21 @@ class PasswordResetTest extends TestCase
             $response = $this->post('/reset-password', [
                 'token' => $notification->token,
                 'email' => $user->email,
-                'password' => 'password',
-                'password_confirmation' => 'password',
+                'password' => 'new-password',
+                'password_confirmation' => 'new-password',
             ]);
 
             $response->assertSessionHasNoErrors();
+            $this->assertTrue(Hash::check('new-password', $user->fresh()->password));
+
+            $this->post('/reset-password', [
+                'token' => $notification->token,
+                'email' => $user->email,
+                'password' => 'another-password',
+                'password_confirmation' => 'another-password',
+            ])->assertSessionHasErrors('email');
+
+            $this->assertTrue(Hash::check('new-password', $user->fresh()->password));
 
             return true;
         });

@@ -6,11 +6,11 @@
     display: none;
 }
 
-.ts-wrapper {
+.ts-wrapper.js-tom-select {
     width: 100%;
 }
 
-.ts-dropdown {
+body > .ts-dropdown {
     z-index: 80;
 }
 

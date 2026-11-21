@@ -23,7 +23,7 @@ class TeamPolicy
      */
     public function view(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->belongsToTeam($team);
+        return $this->sameBranch($user, $team) && ($user->isPowerAdmin() || $user->belongsToTeam($team));
     }
 
     /**
@@ -31,7 +31,7 @@ class TeamPolicy
      */
     public function create(User $user): bool
     {
-        return $user->isPowerAdmin();
+        return $user->isPowerAdmin() && $user->officeBranch !== null && ! $user->officeBranch->trashed();
     }
 
     /**
@@ -39,7 +39,7 @@ class TeamPolicy
      */
     public function update(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->ownsTeam($team);
+        return $this->sameBranch($user, $team) && ($user->isPowerAdmin() || $user->ownsTeam($team));
     }
 
     /**
@@ -47,7 +47,7 @@ class TeamPolicy
      */
     public function addTeamMember(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->ownsTeam($team);
+        return $this->update($user, $team);
     }
 
     /**
@@ -55,7 +55,7 @@ class TeamPolicy
      */
     public function updateTeamMember(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->ownsTeam($team);
+        return $this->update($user, $team);
     }
 
     /**
@@ -63,7 +63,7 @@ class TeamPolicy
      */
     public function removeTeamMember(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->ownsTeam($team);
+        return $this->update($user, $team);
     }
 
     /**
@@ -71,6 +71,12 @@ class TeamPolicy
      */
     public function delete(User $user, Team $team): bool
     {
-        return $user->isPowerAdmin() || $user->ownsTeam($team);
+        return $this->update($user, $team);
+    }
+
+    private function sameBranch(User $user, Team $team): bool
+    {
+        return $team->cabang_id !== null && (int) $user->cabang_id === (int) $team->cabang_id
+            && $user->officeBranch !== null && ! $user->officeBranch->trashed();
     }
 }

@@ -9,6 +9,7 @@
     $canAccessOperations = $isAdmin || ($authUser?->hasAppRole('operations') ?? false);
     $canAccessWarehouse = $isAdmin || ($authUser?->hasAppRole('warehouse') ?? false);
     $canAccessLoadAndDelivery = $canAccessOperations || $canAccessWarehouse;
+    $canAccessWarehouseMaster = $hasEnabledTwoFactor && Gate::allows('viewAny', App\Models\Warehouse::class);
 @endphp
 
 <div>
@@ -36,11 +37,12 @@
                     </svg>
                 </button>
             </div>
-            
+
             @php
                 $profileMenuActive =
                     request()->routeIs('profile.*') || request()->routeIs('twofactor.setup', 'twofactor.setup.*');
                 $teamsMenuActive = request()->routeIs('teams.show') || request()->routeIs('teams.create');
+                $humanCapitalMenuActive = request()->routeIs('human-capital.*');
                 $barangMenuActive =
                     request()->routeIs('items.*') ||
                     request()->routeIs('item-groups.*') ||
@@ -73,43 +75,37 @@
                     request()->routeIs('sales-prices.*');
             @endphp
 
-            <nav
-                x-data="{
-                    query: '',
-                    normalize(value) {
-                        return String(value || '').toLowerCase().trim();
-                    },
-                    hasQuery() {
-                        return this.normalize(this.query) !== '';
-                    },
-                    matches(labels) {
-                        const keyword = this.normalize(this.query);
-
-                        if (!keyword) {
-                            return true;
-                        }
-
-                        return labels.some((label) => this.normalize(label).includes(keyword));
-                    },
-                }"
-                class="flex-1 space-y-4 overflow-y-auto px-3 py-4"
-            >
+            <nav x-data="{
+                query: '',
+                normalize(value) {
+                    return String(value || '').toLowerCase().trim();
+                },
+                hasQuery() {
+                    return this.normalize(this.query) !== '';
+                },
+                matches(labels) {
+                    const keyword = this.normalize(this.query);
+            
+                    if (!keyword) {
+                        return true;
+                    }
+            
+                    return labels.some((label) => this.normalize(label).includes(keyword));
+                },
+            }" class="flex-1 space-y-4 overflow-y-auto px-3 py-4">
                 <div>
                     <label for="sidebar-menu-search" class="sr-only">Cari menu</label>
                     <div class="relative px-3">
                         <span class="pointer-events-none absolute inset-y-0 left-6 flex items-center text-slate-500">
-                            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
                                 <circle cx="11" cy="11" r="7"></circle>
                                 <path stroke-linecap="round" d="m20 20-3.5-3.5"></path>
                             </svg>
                         </span>
-                        <input
-                            id="sidebar-menu-search"
-                            x-model.debounce.150ms="query"
-                            type="search"
+                        <input id="sidebar-menu-search" x-model.debounce.150ms="query" type="search"
                             placeholder="Cari menu..."
-                            class="w-full rounded-lg border border-slate-700 bg-slate-800 py-2 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        >
+                            class="w-full rounded-lg border border-slate-700 bg-slate-800 py-2 pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
                     </div>
                 </div>
 
@@ -121,14 +117,18 @@
                                 <span>Dashboard</span>
                             </a>
                         </li>
+                        <li x-show="matches(['Transaksi Cabang'])">
+                            <a href="{{ route('branch-transactions.index') }}"
+                                class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('branch-transactions.*') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                                <span>Transaksi Cabang</span>
+                            </a>
+                        </li>
                     @endif
 
                     @if ($hasEnabledTwoFactor && $isAdmin)
-                        <li
-                            x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }"
+                        <li x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman'])"
-                            x-effect="if (hasQuery()) { open = matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman']) }"
-                        >
+                            x-effect="if (hasQuery()) { open = matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $supplierMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -166,11 +166,9 @@
                                 </li>
                             </ul>
                         </li>
-                        <li
-                            x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }"
+                        <li x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang'])"
-                            x-effect="if (hasQuery()) { open = matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang']) }"
-                        >
+                            x-effect="if (hasQuery()) { open = matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $barangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -212,11 +210,9 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li
-                            x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
+                        <li x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli'])"
-                            x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli']) }"
-                        >
+                            x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $pembelianMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -227,7 +223,8 @@
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 <li x-show="matches(['Purchase Order'])">
                                     <a href="{{ route('purchase-orders.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('purchase-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
@@ -257,11 +254,8 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessOperations)
-                        <li
-                            x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }"
-                            x-show="matches(['Mobil', 'Data Mobil', 'Jenis Mobil'])"
-                            x-effect="if (hasQuery()) { open = matches(['Mobil', 'Data Mobil', 'Jenis Mobil']) }"
-                        >
+                        <li x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }" x-show="matches(['Mobil', 'Data Mobil', 'Jenis Mobil'])"
+                            x-effect="if (hasQuery()) { open = matches(['Mobil', 'Data Mobil', 'Jenis Mobil']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $mobilMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -272,7 +266,8 @@
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 <li x-show="matches(['Data Mobil'])">
                                     <a href="{{ route('cars.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('cars.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
@@ -289,12 +284,10 @@
                         </li>
                     @endif
 
-                    @if ($hasEnabledTwoFactor && ($canAccessOperations || $canAccessLoadAndDelivery))
-                        <li
-                            x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }"
+                    @if ($hasEnabledTwoFactor && ($canAccessWarehouseMaster || $canAccessLoadAndDelivery))
+                        <li x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order'])"
-                            x-effect="if (hasQuery()) { open = matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order']) }"
-                        >
+                            x-effect="if (hasQuery()) { open = matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $gudangMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -305,14 +298,17 @@
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                @if ($canAccessOperations)
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                @if ($canAccessWarehouseMaster)
                                     <li x-show="matches(['Master Gudang'])">
                                         <a href="{{ route('warehouses.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('warehouses.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
                                             <span>Master Gudang</span>
                                         </a>
                                     </li>
+                                @endif
+                                @if ($canAccessOperations)
                                     <li x-show="matches(['Good Stok'])">
                                         <a href="{{ route('good-stocks.index') }}"
                                             class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('good-stocks.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
@@ -365,11 +361,9 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li
-                            x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }"
+                        <li x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual'])"
-                            x-effect="if (hasQuery()) { open = matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual']) }"
-                        >
+                            x-effect="if (hasQuery()) { open = matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $penjualanMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
@@ -380,7 +374,8 @@
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 <li x-show="matches(['Sales Order'])">
                                     <a href="{{ route('sales-orders.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('sales-orders.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
@@ -410,13 +405,10 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li
-                            x-data="{ open: {{ (request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*')) ? 'true' : 'false' }} }"
-                            x-show="matches(['Finance', 'Piutang', 'Hutang'])"
-                            x-effect="if (hasQuery()) { open = matches(['Finance', 'Piutang', 'Hutang']) }"
-                        >
+                        <li x-data="{ open: {{ request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*') ? 'true' : 'false' }} }" x-show="matches(['Finance', 'Piutang', 'Hutang'])"
+                            x-effect="if (hasQuery()) { open = matches(['Finance', 'Piutang', 'Hutang']) }">
                             <button type="button"
-                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ (request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*')) ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
                                 <span>Finance</span>
                                 <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
@@ -425,7 +417,8 @@
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 <li x-show="matches(['Piutang'])">
                                     <a href="{{ route('penjualans.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('penjualans.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
@@ -439,13 +432,36 @@
                                     </a>
                                 </li>
                             </ul>
+
                         </li>
                     @endif
-                    <li
-                        x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }"
-                        x-show="matches(['Profile', 'Settings', 'Two Factor Setup'])"
-                        x-effect="if (hasQuery()) { open = matches(['Profile', 'Settings', 'Two Factor Setup']) }"
-                    >
+                    @if ($hasEnabledTwoFactor && $isAdmin)
+                        <li x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal'])"
+                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal']) }">
+                            <button type="button" @click="open = !open" :aria-expanded="open"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $humanCapitalMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                                <span>Managed Human Capital</span>
+                                <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                @foreach (['users' => 'Manage User', 'employees' => 'Manage Pegawai', 'positions' => 'Manage Jabatan', 'branches' => 'E-Branch', 'organization-chart' => 'Struktur Organisasi', 'transfers' => 'Mutasi Pegawai'] as $section => $label)
+                                    @if ($section !== 'users' || $authUser->isPowerAdmin())
+                                        <li x-show="matches(@js([$label, $section === 'users' ? 'Teams' : ($section === 'branches' ? 'Cabang' : ($section === 'organization-chart' ? 'Bagan' : $label)), $section === 'transfers' ? 'Rotasi' : '', $section === 'transfers' ? 'Vertikal' : '']))">
+                                            <a href="{{ route('human-capital.' . $section . '.index') }}"
+                                                class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('human-capital.' . $section . '.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">{{ $label }}</a>
+                                        </li>
+                                    @endif
+                                @endforeach
+                            </ul>
+                        </li>
+                    @endif
+                    <li x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }" x-show="matches(['Profile', 'Settings', 'Two Factor Setup'])"
+                        x-effect="if (hasQuery()) { open = matches(['Profile', 'Settings', 'Two Factor Setup']) }">
                         <button type="button"
                             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $profileMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                             @click="open = !open">
@@ -475,38 +491,35 @@
                     @if (
                         $hasEnabledTwoFactor &&
                             Laravel\Jetstream\Jetstream::hasTeamFeatures() &&
-                            $currentTeam &&
                             $authUser?->isPowerAdmin())
-                        <li
-                            x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }"
-                            x-show="matches(['Teams', 'Settings', 'Create Teams'])"
-                            x-effect="if (hasQuery()) { open = matches(['Teams', 'Settings', 'Create Teams']) }"
-                        >
+                        <li x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }" x-show="matches(['Teams Group', 'Kelola Grup', 'Buat Grup'])"
+                            x-effect="if (hasQuery()) { open = matches(['Teams Group', 'Kelola Grup', 'Buat Grup']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $teamsMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
                                 @click="open = !open">
-                                <span>Teams</span>
+                                <span>Teams Group</span>
                                 <svg class="size-4 transition-transform" :class="open ? 'rotate-180' : ''"
                                     viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
                                 </svg>
                             </button>
 
-                            <ul x-show="open" x-transition class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
-                                <li x-show="matches(['Settings'])">
-                                    <a href="{{ route('teams.show', $currentTeam->id) }}"
-                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.show') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
-                                        <span>Settings</span>
-                                    </a>
-                                </li>
-                                @if ($authUser?->isPowerAdmin())
-                                    <li x-show="matches(['Create Teams'])">
-                                        <a href="{{ route('teams.create') }}"
-                                            class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
-                                            <span>Create Teams</span>
+                            <ul x-show="open" x-transition
+                                class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                @if ($currentTeam && !$currentTeam->personal_team && Gate::allows('view', $currentTeam))
+                                    <li x-show="matches(['Teams Group', 'Kelola Grup'])">
+                                        <a href="{{ route('teams.show', $currentTeam->id) }}"
+                                            class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.show') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                            <span>Kelola Grup</span>
                                         </a>
                                     </li>
                                 @endif
+                                <li x-show="matches(['Teams Group', 'Buat Grup'])">
+                                    <a href="{{ route('teams.create') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('teams.create') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
+                                        <span>Buat Grup</span>
+                                    </a>
+                                </li>
                             </ul>
                         </li>
                     @endif
