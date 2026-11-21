@@ -1,16 +1,23 @@
 <?php
 
 use App\Http\Controllers\BadStockController;
+use App\Http\Controllers\BranchController;
+use App\Http\Controllers\BranchTransactionController;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeTransferController;
 use App\Http\Controllers\GoodStockController;
 use App\Http\Controllers\GroupCustomerController;
+use App\Http\Controllers\HumanCapitalUserController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
+use App\Http\Controllers\JobPositionController;
 use App\Http\Controllers\OtpGateController;
+use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PembelianController;
 use App\Http\Controllers\PenjualanController;
 use App\Http\Controllers\ReturnStockController;
@@ -45,10 +52,21 @@ Route::middleware([
     Route::post('/two-factor/setup/start', [TwoFactorSetupController::class, 'start'])->name('twofactor.setup.start');
     Route::post('/two-factor/setup/confirm', [TwoFactorSetupController::class, 'confirm'])->name('twofactor.setup.confirm');
 
-    Route::middleware('twofactor.enforced')->group(function () {
-        Route::get('/dashboard', function () {
-            return view('dashboard');
-        })->name('dashboard');
+    Route::middleware(['twofactor.enforced', 'branch.context'])->group(function () {
+        Route::prefix('human-capital')->name('human-capital.')->middleware('role.access')->group(function () {
+            Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
+            Route::delete('teams/{team}', [HumanCapitalUserController::class, 'destroyTeam'])->name('teams.destroy');
+            Route::resource('employees', EmployeeController::class);
+            Route::resource('positions', JobPositionController::class)->except('show');
+            Route::resource('branches', BranchController::class)->only(['index', 'create', 'store', 'edit', 'update']);
+            Route::get('organization-chart', [OrganizationChartController::class, 'index'])->name('organization-chart.index');
+            Route::get('transfers/options', [EmployeeTransferController::class, 'options'])->name('transfers.options');
+            Route::resource('transfers', EmployeeTransferController::class)->only(['index', 'create', 'store']);
+        });
+
+        Route::get('/dashboard', [BranchTransactionController::class, 'dashboard'])->name('dashboard');
+        Route::get('transaksi-cabang', [BranchTransactionController::class, 'index'])->name('branch-transactions.index');
+        Route::get('transaksi-cabang/{transaction}', [BranchTransactionController::class, 'show'])->whereNumber('transaction')->name('branch-transactions.show');
 
         Route::resource('barang', ItemController::class)
             ->middleware('role.access')
@@ -93,13 +111,11 @@ Route::middleware([
             ->names('salesmen');
 
         Route::resource('gudang', WarehouseController::class)
-            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang' => 'warehouse'])
             ->names('warehouses');
 
         Route::post('gudang/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])
-            ->middleware('role.access:operations')
             ->name('warehouses.toggle-status');
 
         Route::resource('jenis-mobil', CarTypeController::class)

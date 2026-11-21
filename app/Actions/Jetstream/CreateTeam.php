@@ -27,10 +27,13 @@ class CreateTeam implements CreatesTeams
 
         AddingTeam::dispatch($user);
 
-        $user->switchTeam($team = $user->ownedTeams()->create([
+        $team = new Team([
             'name' => $input['name'],
             'personal_team' => false,
-        ]));
+        ]);
+        $team->cabang_id = $user->cabang_id;
+        $user->ownedTeams()->save($team);
+        $user->switchTeam($team);
 
         return $team;
     }

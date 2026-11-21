@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\Auth;
 
 class PurchaseInvoice extends Model
 {
+    use BelongsToBranch;
+
     use SoftDeletes;
 
     protected $table = 'pembelian_invoice_head';

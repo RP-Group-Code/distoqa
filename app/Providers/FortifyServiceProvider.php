@@ -8,8 +8,10 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Http\Responses\TwoFactorLoginResponse as CustomTwoFactorLoginResponse;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -36,6 +38,20 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(BypassTwoFactorChallenge::class);
+
+        ResetPassword::toMailUsing(function (object $notifiable, string $token) {
+            return (new MailMessage)
+                ->subject('Reset Password Distoqa')
+                ->greeting('Halo!')
+                ->line('Kami menerima permintaan untuk mengatur ulang password akun Distoqa Anda.')
+                ->action('Reset Password', route('password.reset', [
+                    'token' => $token,
+                    'email' => $notifiable->getEmailForPasswordReset(),
+                ]))
+                ->line('Tautan ini berlaku selama '.config('auth.passwords.'.config('fortify.passwords').'.expire').' menit.')
+                ->line('Jika Anda tidak meminta reset password, abaikan email ini. Password Anda tidak akan berubah.')
+                ->salutation('Tim Distoqa');
+        });
 
         RateLimiter::for('login', function (Request $request) {
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());

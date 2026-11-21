@@ -90,6 +90,16 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class, 'role_id');
     }
 
+    public function officeBranch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class, 'cabang_id')->withTrashed();
+    }
+
+    public function employee(): HasOne
+    {
+        return $this->hasOne(Employee::class);
+    }
+
     public function salesman(): HasOne
     {
         return $this->hasOne(Salesman::class, 'user_id');

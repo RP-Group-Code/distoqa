@@ -5,12 +5,12 @@
         </x-slot>
 
         <div class="mb-4 text-sm text-gray-600">
-            {{ __('Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.') }}
+            {{ __('Masukkan email yang terdaftar pada akun Distoqa Anda. Kami akan mengirimkan tautan untuk membuat password baru.') }}
         </div>
 
         @session('status')
             <div class="mb-4 font-medium text-sm text-green-600">
-                {{ $value }}
+                {{ $value === __('passwords.sent') ? __('Tautan reset password telah dikirim. Silakan periksa inbox atau folder spam email Anda.') : $value }}
             </div>
         @endsession
 
@@ -21,12 +21,15 @@
 
             <div class="block">
                 <x-label for="email" value="{{ __('Email') }}" />
-                <x-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autofocus autocomplete="username" />
+                <x-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autofocus autocomplete="email" />
             </div>
 
             <div class="flex items-center justify-end mt-4">
-                <x-button>
-                    {{ __('Email Password Reset Link') }}
+                <a class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500" href="{{ route('login') }}">
+                    {{ __('Kembali ke login') }}
+                </a>
+                <x-button class="ms-4">
+                    {{ __('Kirim tautan reset') }}
                 </x-button>
             </div>
         </form>

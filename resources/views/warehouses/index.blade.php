@@ -8,7 +8,9 @@
                         <p class="text-sm text-gray-500">Master data gudang</p>
                     </div>
 
-                    <a href="{{ route('warehouses.create') }}" class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700">Tambah Gudang</a>
+                    @can('create', App\Models\Warehouse::class)
+                        <a href="{{ route('warehouses.create') }}" class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700">Tambah Gudang</a>
+                    @endcan
                 </div>
 
                 @if (session('success'))
@@ -36,26 +38,35 @@
                                 <tr>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouse->kode }}</td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $warehouse->nama }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouse->cabang_nama ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouse->assignedBranches()->filter(fn ($branch) => $viewAll || $branch->id === $branchId)->sortBy('nama')->pluck('nama')->implode(', ') ?: '—' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouse->status === 'active' ? 'Aktif' : 'Non-Aktif' }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            <a href="{{ route('warehouses.edit', $warehouse) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
-
-                                            <form method="POST" action="{{ route('warehouses.destroy', $warehouse) }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Delete</button>
-                                            </form>
+                                            @can('update', $warehouse)
+                                                <a href="{{ route('warehouses.edit', $warehouse) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
+                                            @endcan
+                                            @can('delete', $warehouse)
+                                                @php($detachBranch = !$viewAll && $warehouse->assignedBranches()->count() > 1)
+                                                <form method="POST" action="{{ route('warehouses.destroy', $warehouse) }}"
+                                                    data-confirm-title="{{ $detachBranch ? 'Lepas gudang dari cabang Anda?' : 'Hapus gudang?' }}"
+                                                    data-confirm-message="{{ $detachBranch ? 'Gudang tetap tersedia untuk cabang lain yang terdaftar.' : 'Gudang akan dihapus dari Master Gudang.' }}"
+                                                    data-confirm-label="{{ $detachBranch ? 'Lepas Cabang' : 'Hapus Gudang' }}">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">{{ $detachBranch ? 'Lepas Cabang' : 'Hapus' }}</button>
+                                                </form>
+                                            @endcan
                                         </div>
                                     </td>
                                     <td class="px-4 py-3 text-sm text-right">
-                                        <form method="POST" action="{{ route('warehouses.toggle-status', $warehouse) }}">
-                                            @csrf
-                                            <button type="submit" class="relative inline-flex h-6 w-11 items-center rounded-full transition {{ $warehouse->status === 'active' ? 'bg-emerald-500' : 'bg-rose-500' }}" aria-label="Ubah status gudang {{ $warehouse->nama }}">
-                                                <span class="inline-block h-4 w-4 rounded-full bg-white transition {{ $warehouse->status === 'active' ? 'translate-x-6' : 'translate-x-1' }}"></span>
-                                            </button>
-                                        </form>
+                                        @can('update', $warehouse)
+                                            <form method="POST" action="{{ route('warehouses.toggle-status', $warehouse) }}">
+                                                @csrf
+                                                <button type="submit" class="relative inline-flex h-6 w-11 items-center rounded-full transition {{ $warehouse->status === 'active' ? 'bg-emerald-500' : 'bg-rose-500' }}" aria-label="Ubah status gudang {{ $warehouse->nama }}">
+                                                    <span class="inline-block h-4 w-4 rounded-full bg-white transition {{ $warehouse->status === 'active' ? 'translate-x-6' : 'translate-x-1' }}"></span>
+                                                </button>
+                                            </form>
+                                        @endcan
                                     </td>
                                 </tr>
                             @empty

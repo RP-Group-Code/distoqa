@@ -524,36 +524,6 @@
                 }
             };
 
-            const getMissingPriceMessage = (groupLabel, itemLabel) => {
-                return `Nominal harga tidak tersedia pada Group Customer ${groupLabel} untuk barang ${itemLabel}.`;
-            };
-
-            const showMissingPriceAlert = (groupLabel, itemLabels) => {
-                if (!itemLabels.length) {
-                    return;
-                }
-
-                const listItems = itemLabels
-                    .map((item) => `<li style="text-align:left;">${item}</li>`)
-                    .join('');
-
-                if (window.Swal && typeof window.Swal.fire === 'function') {
-                    window.Swal.fire({
-                        icon: 'warning',
-                        title: `Harga Group ${groupLabel} Belum Tersedia`,
-                        html: `<p style="margin-bottom:8px;">Harga jual untuk barang berikut belum terdaftar:</p><ul style="margin:0;padding-left:18px;">${listItems}</ul>`,
-                        confirmButtonText: 'Mengerti',
-                        confirmButtonColor: '#4f46e5'
-                    });
-                    return;
-                }
-
-                const message = itemLabels
-                    .map((itemLabel) => getMissingPriceMessage(groupLabel, itemLabel))
-                    .join('\n');
-                window.alert(message);
-            };
-
             const applyCustomerPricingToAllRows = (showAlert = false) => {
                 const missingItems = [];
                 const selectedGroup = getSelectedGroupCustomer();
@@ -576,8 +546,7 @@
                 });
 
                 if (showAlert && missingItems.length > 0) {
-                    const uniqueItems = [...new Set(missingItems)];
-                    showMissingPriceAlert(groupLabel, uniqueItems);
+                    window.showMissingPriceAlert(groupLabel, missingItems);
                 }
             };
 
@@ -663,7 +632,7 @@
                         const groupLabel = group.code || group.name || '(Tanpa Group)';
                         const selectedOption = event.target.options[event.target.selectedIndex];
                         const itemLabel = selectedOption?.dataset.baseLabel || `Barang ID ${event.target.value}`;
-                        showMissingPriceAlert(groupLabel, [itemLabel]);
+                        window.showMissingPriceAlert(groupLabel, [itemLabel]);
                     }
                 }
             });

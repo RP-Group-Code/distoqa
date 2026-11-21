@@ -4,7 +4,7 @@
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h1 class="text-xl font-semibold text-gray-900">Customer</h1>
+                        <h1 class="text-xl font-semibold text-gray-900">Customers   </h1>
                         <p class="text-sm text-gray-500">Master data customer per group customer</p>
                     </div>
 

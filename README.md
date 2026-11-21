@@ -7,6 +7,74 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Development Docker: Rebuild Otomatis
+
+Gunakan Docker Compose 2.22 atau lebih baru. Konfigurasi development ada di `compose.dev.yaml`; jalankan dari root project:
+
+```bash
+docker compose --env-file .env.docker -f compose.yaml -f compose.dev.yaml watch --prune=false app
+```
+
+Biarkan terminal tersebut berjalan saat mengedit kode di VS Code. Compose membangun dan menjalankan aplikasi saat mulai, lalu otomatis rebuild image dan mengganti container `app` setiap ada perubahan sumber PHP, Blade, JavaScript, CSS, atau Dockerfile. Tunggu rebuild selesai lalu refresh `http://localhost:8080`. Proses ini membutuhkan waktu build; halaman browser tidak otomatis refresh.
+
+Watcher mengikuti `.dockerignore`, sehingga `.env`, dependency lokal, cache, storage, dan hasil build tidak dipantau. Dokumentasi, tests, dan konfigurasi editor juga dikecualikan. Volume database dan storage tetap menggunakan konfigurasi utama. Opsi `--prune=false` mempertahankan image lama; hentikan watcher dengan `Ctrl+C`.
+
+Migration tetap dijalankan secara manual setelah kode migration tersedia di container. Jika konfigurasi Compose atau `.env.docker` berubah, hentikan dan jalankan kembali perintah watcher. Untuk menjalankan aplikasi tanpa watcher, gunakan perintah Compose biasa dengan `compose.yaml`.
+
+## Managed Human Capital
+
+Modul HC tahap pertama tersedia di sidebar **Managed Human Capital** setelah login dan verifikasi OTP:
+
+- **Manage User** (Power Admin): cari/tambah/edit akun, role aplikasi, daftar Teams, serta tautan ke pengaturan anggota dan role Teams bawaan Jetstream. Role akun sendiri tidak dapat diubah. Password kosong saat edit mempertahankan password lama; perubahan email membatalkan status verifikasi email sebelumnya.
+- **Manage Pegawai** (Admin dan Power Admin): cari/tambah/detail/edit/hapus data pegawai, identitas dan kontak, jabatan, akun user opsional, tanggal masuk, salary, tunjangan, grade, cabang kantor, dan status. Cabang dipilih dari E-Branch melalui relasi `cabang_id`; tambah pegawai mengutamakan Kantor Pusat (`0001`). Daftar pegawai dapat difilter berdasarkan cabang. NIP dan akun user yang ditautkan harus unik. Salary/tunjangan tidak boleh negatif dan maksimal dua angka desimal. Menghapus pegawai tidak menghapus akun user; gunakan status Tidak Aktif untuk mempertahankan riwayat data.
+- **Manage Jabatan** (Admin dan Power Admin): kode unik, nama, deskripsi, tanggung jawab, dan status. Jabatan yang masih dipakai pegawai tidak dapat dihapus. Jabatan tidak aktif tidak dapat dipilih untuk penempatan baru; penempatan lama tetap bisa disimpan.
+- **E-Branch** (Admin dan Power Admin): cari/tambah/edit master `cabang`, termasuk nama, kode, alamat lokasi, provinsi, kota, dan kode pos. Nama cabang pada daftar/detail pegawai mengikuti master ini.
+- **Mutasi Pegawai** (Admin dan Power Admin): pilih jenis terlebih dahulu, lalu pegawai aktif. Rotasi mempertahankan kategori dan grade. Vertikal Naik mensyaratkan grade lebih tinggi pada kategori yang sama atau lebih tinggi; Turun mensyaratkan grade lebih rendah pada kategori yang sama atau lebih rendah. Dropdown grade/jabatan hanya menawarkan kombinasi yang sesuai. Cabang tujuan harus aktif dan berbeda dari asal.
+
+Mutasi langsung berlaku saat disimpan, tanpa mengubah gaji/tunjangan. Perubahan kategori membuat NIP baru sesuai format kategori tujuan; allocator mutasi menghindari NIP current serta NIP lama/baru yang tercatat dalam riwayat mutasi. Jika kategori tetap, NIP tetap. Riwayat mencatat nama pegawai, cabang/jabatan/kategori/grade asal dan tujuan, NIP lama/baru, alasan, waktu, dan pemroses. Riwayat tersedia melalui menu Mutasi dan detail pegawai, termasuk setelah NIP berganti beberapa kali. Pegawai yang memiliki riwayat tidak dapat dihapus; gunakan status Tidak Aktif. Data pegawai yang berubah sejak form dimuat harus dipilih ulang sebelum proses mutasi.
+
+Role aplikasi dan role anggota Teams mengikuti mekanisme yang sudah ada. Endpoint HC menerapkan pembatasan akses di backend. Master Gaji, E-Lembur, dan Administrasi Surat belum termasuk tahap ini.
+
+Migration modul menambah tabel `jabatan` dan `pegawai`. Jalankan pada aplikasi yang sudah memiliki tabel dasar project, setelah kode baru tersedia di lingkungan tersebut:
+
+```bash
+php artisan migrate --path=database/migrations/2026_11_08_000001_create_human_capital_tables.php
+```
+
+Untuk aplikasi Docker, perbarui image/container aplikasi terlebih dahulu agar kode baru tersedia, kemudian jalankan migration yang sama melalui `docker compose --env-file .env.docker exec app php artisan migrate --path=database/migrations/2026_11_08_000001_create_human_capital_tables.php`.
+
+Setelah tabel HC dan master `cabang` tersedia, terapkan kategori jabatan dan relasi cabang pegawai:
+
+```bash
+php artisan migrate --path=database/migrations/2026_11_08_000002_add_kategori_to_jabatan_table.php
+php artisan migrate --path=database/migrations/2026_11_08_000003_add_cabang_id_to_pegawai_table.php
+php artisan migrate --path=database/migrations/2026_11_08_000004_create_mutasi_pegawai_table.php
+```
+
+Untuk melengkapi **25 pegawai di Kantor Pusat Jakarta (`0001`) dan 25 di Distoqa Palembang (`0021`)**, gunakan seeder terarah berikut. Kedua cabang dan jabatan umum harus sudah tersedia di master; seeder ini tidak membuat cabang, jabatan, atau akun login baru.
+
+```bash
+php artisan db:seed --class=HumanCapitalBranchEmployeeSeeder
+```
+
+Data tambahan berupa pegawai fiktif dengan salary/tunjangan `0`. Seeder menghubungkan 16 NIP contoh lama yang belum memiliki relasi cabang ke Kantor Pusat. Dua jabatan khusus cabang lama dialihkan ke `BOH`/`SBOH` dan dinonaktifkan jika tidak dipakai lagi. Penambahan dilakukan sampai masing-masing cabang berisi 25 pegawai, tanpa menimpa identitas/kompensasi pegawai existing atau mengisi cabang lain. Seeder dapat dijalankan ulang; NIP baru mengikuti kategori jabatan dan menghindari nomor yang sudah digunakan.
+
+Untuk memastikan **setiap jabatan aktif memiliki minimal satu pegawai aktif di masing-masing Kantor Pusat dan Palembang**, jalankan:
+
+```bash
+php artisan db:seed --class=HumanCapitalPositionCoverageSeeder
+```
+
+Seeder ini menambah pegawai fiktif hanya pada jabatan yang masih kosong di cabang tersebut, sehingga jumlah pegawai dapat melebihi 25. Pegawai existing dan master jabatan/cabang tidak diubah. Grade awal mengikuti batas bawah kategori, NIP tetap unik, serta salary/tunjangan awal `0`. Jabatan tidak aktif dan cabang lain tidak diisi. Menjalankan ulang seeder tidak menambah data jika seluruh jabatan aktif sudah terisi. Hasilnya langsung mengikuti tampilan Struktur Organisasi per cabang.
+
+Pengujian terarah memakai SQLite in-memory dan hanya tabel yang diperlukan HC, tanpa mengubah database project:
+
+```bash
+DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan test --filter=HumanCapitalTest
+```
+
+Uji manual: login sebagai Admin/Power Admin, buat jabatan aktif, buat pegawai dengan NIP baru, periksa detail salary/tunjangan dan edit data. Pastikan penghapusan jabatan yang sudah dipakai ditolak. Login sebagai User/Finance/Operations/Warehouse/Salesman dan pastikan URL HC ditolak. Sebagai Power Admin, buat akun lalu kelola Teams melalui Manage User.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
 
 class Stock extends Model
 {
+    use BelongsToBranch;
+
     protected $table = 'stok_barang';
 
     protected $fillable = [

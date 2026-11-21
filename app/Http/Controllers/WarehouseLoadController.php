@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Support\DocumentNumberGenerator;
 use App\Support\StockMutationSync;
 use App\Models\Warehouse;
@@ -66,7 +67,7 @@ class WarehouseLoadController extends Controller
 
         $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
 
-        $delivery = DB::table('delivery_head')
+        $delivery = BranchData::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
             ->where('status', 'delivered')
             ->whereNull('deleted_at')
@@ -132,7 +133,7 @@ class WarehouseLoadController extends Controller
 
         $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
 
-        $delivery = DB::table('delivery_head')
+        $delivery = BranchData::table('delivery_head')
             ->where('id', $validated['delivery_head_id'])
             ->where('status', 'delivered')
             ->whereNull('deleted_at')
@@ -231,7 +232,7 @@ class WarehouseLoadController extends Controller
      */
     protected function formOptions(): array
     {
-        $deliveries = DB::table('delivery_head')
+        $deliveries = BranchData::table('delivery_head')
             ->leftJoin('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
             ->where('delivery_head.status', 'delivered')
             ->whereNull('delivery_head.deleted_at')
@@ -310,7 +311,7 @@ class WarehouseLoadController extends Controller
                 ->where('kode', 'like', 'GDG-LD%')
                 ->orderBy('kode')
                 ->get(['id', 'nama']),
-            'cars' => DB::table('mobil')->orderBy('plat_nomor')->get(['id', 'plat_nomor', 'nama']),
+            'cars' => BranchData::table('mobil')->orderBy('plat_nomor')->get(['id', 'plat_nomor', 'nama']),
             'statusOptions' => ['draft', 'pending', 'loaded', 'cancelled', 'post'],
         ];
     }
@@ -336,7 +337,7 @@ class WarehouseLoadController extends Controller
             return;
         }
 
-        DB::table('delivery_head')
+        BranchData::table('delivery_head')
             ->whereIn('id', $ids)
             ->update(['status' => 'post']);
     }
