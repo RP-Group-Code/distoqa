@@ -401,7 +401,7 @@ class StockMutationSync
 
     private static function loadedQuantitiesBySalesOrder(int $salesOrderId)
     {
-        return DB::table('load_barang_head')
+        return BranchData::table('load_barang_head')
             ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
             ->join('load_barang_detail', 'load_barang_detail.load_barang_head_id', '=', 'load_barang_head.id')
             ->where('delivery_head.sales_order_head_id', $salesOrderId)

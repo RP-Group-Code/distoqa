@@ -19,7 +19,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'twofactor.enforced' => \App\Http\Middleware\EnsureTwoFactorEnabled::class,
             'role.access' => \App\Http\Middleware\EnsureRoleAccess::class,
+            'branch.context' => \App\Http\Middleware\UseBranchContext::class,
         ]);
+
+        $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\UseBranchContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

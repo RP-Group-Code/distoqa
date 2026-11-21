@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class JobPosition extends Model
 {
+    use BelongsToBranch;
+
     public const EMPLOYMENT_CATEGORIES = [
         'direksi' => ['label' => 'Direksi', 'nip_prefix' => '001', 'nip_digits' => 2, 'grade_min' => 20, 'grade_max' => 25],
         'branch_head' => ['label' => 'Branch Head / Subbranch Head', 'nip_prefix' => '001', 'nip_digits' => 3, 'grade_min' => 16, 'grade_max' => 19],

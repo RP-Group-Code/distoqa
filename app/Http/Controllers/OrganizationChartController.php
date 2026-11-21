@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\JobPosition;
@@ -17,7 +18,7 @@ class OrganizationChartController extends Controller
         $validated = $request->validate([
             'cabang_id' => ['nullable', 'integer', Rule::exists('cabang', 'id')->whereNull('deleted_at')],
         ]);
-        $branches = Branch::orderByRaw('CASE WHEN kode = ? THEN 0 ELSE 1 END', ['0001'])->orderBy('nama')
+        $branches = BranchData::scope(Branch::query(), 'cabang')->orderByRaw('CASE WHEN kode = ? THEN 0 ELSE 1 END', ['0001'])->orderBy('nama')
             ->get(['id', 'kode', 'nama', 'Kota as kota', 'Provinsi as provinsi']);
         $selectedBranch = $branches->firstWhere('id', $validated['cabang_id'] ?? null);
         $levels = collect();

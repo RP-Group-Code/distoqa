@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,11 +18,13 @@ class BranchController extends Controller
 
     public function create(Request $request): View
     {
+        abort_if(BranchData::id() !== null, 403);
         return $this->page($request, showForm: true);
     }
 
     public function store(Request $request): RedirectResponse
     {
+        abort_if(BranchData::id() !== null, 403);
         $attributes = $this->validateBranch($request);
         DB::table('cabang')->insert($attributes + ['created_at' => now(), 'updated_at' => now()]);
 
@@ -46,7 +49,7 @@ class BranchController extends Controller
     private function page(Request $request, ?object $branch = null, bool $showForm = false): View
     {
         $search = $request->validate(['q' => ['nullable', 'string', 'max:100']])['q'] ?? '';
-        $branches = DB::table('cabang')->whereNull('deleted_at')
+        $branches = BranchData::table('cabang')->whereNull('deleted_at')
             ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
                 $query->where('kode', 'like', '%'.$search.'%')->orWhere('nama', 'like', '%'.$search.'%')
                     ->orWhere('Kota', 'like', '%'.$search.'%')->orWhere('Provinsi', 'like', '%'.$search.'%');
@@ -58,7 +61,7 @@ class BranchController extends Controller
     private function findBranch(string $id): object
     {
         abort_unless(ctype_digit($id), 404);
-        $branch = DB::table('cabang')->where('id', $id)->whereNull('deleted_at')->select($this->columns())->first();
+        $branch = BranchData::table('cabang')->where('id', $id)->whereNull('deleted_at')->select($this->columns())->first();
         abort_unless($branch, 404);
 
         return $branch;

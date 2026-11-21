@@ -1,8 +1,7 @@
 import './bootstrap';
+import { initTomSelectIn, observeSelects } from './searchable-selects';
 import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
-import TomSelect from 'tom-select';
-import 'tom-select/dist/css/tom-select.css';
 import DataTable from 'datatables.net-dt';
 import 'datatables.net-responsive-dt';
 import 'datatables.net-buttons-dt';
@@ -16,6 +15,13 @@ window.JSZip = JSZip;
 pdfMake.vfs = pdfFonts.vfs;
 window.pdfMake = pdfMake;
 
+window.showMissingPriceAlert = (groupLabel, itemLabels) => Swal.fire({
+    icon: 'warning',
+    titleText: 'Harga belum tersedia',
+    text: `Grup ${groupLabel} · ${[...new Set(itemLabels)].join(', ')}`,
+    confirmButtonText: 'Tutup',
+    confirmButtonColor: '#4f46e5',
+});
 
 const CRUD_KEYWORDS = {
     create: ['create', 'tambah', 'simpan', 'add', 'store', 'buat'],
@@ -108,19 +114,15 @@ function getModalContent(action) {
     };
 }
 
-async function showConfirmModal(action) {
+async function showConfirmModal(action, { confirmTitle, confirmMessage, confirmLabel }) {
     const modalContent = getModalContent(action);
 
-    if (!window.Swal || typeof window.Swal.fire !== 'function') {
-        return window.confirm(`${modalContent.title}\n\n${modalContent.message}`);
-    }
-
-    const result = await window.Swal.fire({
-        title: modalContent.title,
-        text: modalContent.message,
+    const result = await Swal.fire({
+        titleText: confirmTitle || modalContent.title,
+        text: confirmMessage || modalContent.message,
         icon: modalContent.icon,
         showCancelButton: true,
-        confirmButtonText: modalContent.confirmLabel,
+        confirmButtonText: confirmLabel || modalContent.confirmLabel,
         cancelButtonText: 'Batal',
         confirmButtonColor: modalContent.confirmButtonColor,
         reverseButtons: true,
@@ -151,7 +153,7 @@ document.addEventListener(
 
         event.preventDefault();
 
-        const confirmed = await showConfirmModal(action);
+        const confirmed = await showConfirmModal(action, form.dataset);
         if (!confirmed) {
             return;
         }
@@ -167,39 +169,6 @@ document.addEventListener(
     },
     true
 );
-
-function initTomSelectIn(root = document) {
-    const container = root instanceof Element || root instanceof Document ? root : document;
-    const selects = container.querySelectorAll('select.js-tom-select:not([data-tom-ready="1"])');
-
-    selects.forEach((select) => {
-        const placeholder = select.dataset.placeholder || 'Pilih data...';
-        const enableSearch = select.dataset.search !== 'false';
-
-        const instance = new TomSelect(select, {
-            create: false,
-            persist: false,
-            maxOptions: 500,
-            allowEmptyOption: true,
-            placeholder,
-            searchField: enableSearch ? ['text'] : [],
-            closeAfterSelect: true,
-            dropdownParent: 'body',
-            copyClassesToDropdown: false,
-            render: {
-                option(data, escape) {
-                    return `<div>${escape(data.text || '')}</div>`;
-                },
-                item(data, escape) {
-                    return `<div>${escape(data.text || '')}</div>`;
-                },
-            },
-        });
-
-        select.dataset.tomReady = '1';
-        select.tomselect = instance;
-    });
-}
 
 window.initTomSelectIn = initTomSelectIn;
 
@@ -367,7 +336,7 @@ function loadDataTablesBundle() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    initTomSelectIn(document);
+    setTimeout(observeSelects, 0);
     loadDataTablesBundle()
         .then(() => initDistoqaDataTables(document))
         .catch(() => {});

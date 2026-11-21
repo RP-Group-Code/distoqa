@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Models\Salesman;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -91,7 +92,7 @@ class SalesmanController extends Controller
 
     protected function formOptions(?Salesman $salesman = null): array
     {
-        $users = User::query()
+        $users = BranchData::scope(User::query(), 'users')
             ->where(function ($query) use ($salesman): void {
                 $query->whereDoesntHave('salesman');
 

@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\EmployeeTransfer;
 use App\Models\JobPosition;
+use App\Support\BranchData;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -25,7 +26,9 @@ class EmployeeTransferController extends Controller
         ]);
         $search = $filters['q'] ?? '';
         $employeeFilter = $filters['pegawai_id'] ?? null;
-        $transfers = EmployeeTransfer::query()->when($employeeFilter, fn ($query) => $query->where('pegawai_id', $employeeFilter))
+        $transfers = EmployeeTransfer::query()->when(BranchData::id() !== null, fn ($query) => $query
+            ->where(fn ($query) => $query->where('cabang_asal_id', BranchData::id())->orWhere('cabang_tujuan_id', BranchData::id())))
+            ->when($employeeFilter, fn ($query) => $query->where('pegawai_id', $employeeFilter))
             ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
                 $query->where('nama_pegawai', 'like', '%'.$search.'%')->orWhere('nip_lama', 'like', '%'.$search.'%')->orWhere('nip_baru', 'like', '%'.$search.'%');
             }))->latest('id')->paginate(15)->withQueryString();
@@ -35,6 +38,7 @@ class EmployeeTransferController extends Controller
 
     public function create(): View
     {
+        abort_if(BranchData::id() !== null, 403);
         $employees = Employee::where('status', 'active')->orderBy('nama')->get(['id', 'nama', 'nip']);
         $branches = Branch::orderBy('nama')->get(['id', 'kode', 'nama']);
 
@@ -43,6 +47,7 @@ class EmployeeTransferController extends Controller
 
     public function options(Request $request): JsonResponse
     {
+        abort_if(BranchData::id() !== null, 403);
         $validated = $request->validate([
             'pegawai_id' => ['required', 'integer', 'exists:pegawai,id'],
             'jenis' => ['required', Rule::in(['rotasi', 'vertikal'])],
@@ -75,6 +80,7 @@ class EmployeeTransferController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        abort_if(BranchData::id() !== null, 403);
         $validated = $request->validate([
             'pegawai_id' => ['required', 'integer', 'exists:pegawai,id'],
             'jenis' => ['required', Rule::in(['rotasi', 'vertikal'])],

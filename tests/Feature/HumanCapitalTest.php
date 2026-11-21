@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\Actions\Jetstream\AddTeamMember;
+use App\Actions\Jetstream\CreateTeam;
 use App\Http\Middleware\EnsureTwoFactorEnabled;
+use App\Http\Middleware\UseBranchContext;
 use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\EmployeeTransfer;
 use App\Models\JobPosition;
 use App\Models\User;
+use App\Models\Warehouse;
 use Database\Seeders\HumanCapitalBranchEmployeeSeeder;
 use Database\Seeders\HumanCapitalEmployeeSeeder;
 use Database\Seeders\HumanCapitalPositionCoverageSeeder;
@@ -59,24 +62,51 @@ class HumanCapitalTest extends TestCase
         });
         (require database_path('migrations/2026_11_08_000003_add_cabang_id_to_pegawai_table.php'))->up();
         (require database_path('migrations/2026_11_08_000004_create_mutasi_pegawai_table.php'))->up();
+        (require database_path('migrations/2026_11_21_000001_add_cabang_id_to_users_table.php'))->up();
 
-        $this->withoutMiddleware(EnsureTwoFactorEnabled::class);
+        Schema::table('teams', function (Blueprint $table) {
+            $table->foreignId('cabang_id')->nullable()->constrained('cabang')->restrictOnDelete();
+        });
+        // These tests cover HC workflows independently. BranchIsolationTest exercises web branch enforcement.
+        $this->withoutMiddleware([EnsureTwoFactorEnabled::class, UseBranchContext::class]);
         $this->withoutVite();
     }
 
     public function test_power_admin_can_create_and_update_users_without_exposing_passwords(): void
     {
-        $this->actingAs($this->userWithRole('Power Admin'));
+        $actor = $this->userWithRole('Power Admin');
+        $this->actingAs($actor);
         $role = Role::where('name', 'User')->firstOrFail();
-        $this->post(route('human-capital.users.store'), [
+        $branch = Branch::forceCreate([
+            'kode' => 'CB-JKT', 'nama' => 'Cabang Jakarta', 'Alamat Lokasi' => 'Jalan Contoh',
+            'Provinsi' => 'DKI Jakarta', 'Kota' => 'Jakarta', 'Kode_Pos' => '00123',
+        ]);
+        $deletedBranch = $branch->replicate();
+        $deletedBranch->kode = 'CB-LAMA';
+        $deletedBranch->save();
+        $deletedBranch->delete();
+        $this->get(route('human-capital.users.create'))->assertOk()
+            ->assertSee('name="cabang_id"', false)->assertSee('CB-JKT - Cabang Jakarta')->assertDontSee('CB-LAMA');
+
+        $payload = [
             'name' => 'HC Test', 'username' => ' HC_TEST ', 'email' => 'hc@example.test',
             'role_id' => $role->id, 'password' => 'SecureTest123!', 'password_confirmation' => 'SecureTest123!',
-        ])->assertRedirect(route('human-capital.users.index'))->assertSessionHasNoErrors();
+        ];
+        $this->post(route('human-capital.users.store'), $payload)->assertSessionHasErrors('cabang_id');
+        foreach ([$deletedBranch->id, $deletedBranch->id + 1, ['invalid']] as $invalidBranch) {
+            $this->post(route('human-capital.users.store'), $payload + ['cabang_id' => $invalidBranch])
+                ->assertSessionHasErrors('cabang_id');
+        }
+        $this->assertDatabaseMissing('users', ['username' => 'hc_test']);
+        $this->post(route('human-capital.users.store'), $payload + ['cabang_id' => $branch->id])
+            ->assertRedirect(route('human-capital.users.index'))->assertSessionHasNoErrors();
 
         $user = User::where('username', 'hc_test')->firstOrFail();
         $this->assertTrue(Hash::check('SecureTest123!', $user->password));
         $this->assertSame($role->id, $user->role_id);
-        $this->assertSame(1, $user->ownedTeams()->count());
+        $this->assertSame($branch->id, $user->cabang_id);
+        $this->assertSame(0, $user->ownedTeams()->count());
+        $this->assertNull($user->current_team_id);
         $passwordHash = $user->password;
         $user->forceFill(['email_verified_at' => now()])->save();
 
@@ -88,14 +118,137 @@ class HumanCapitalTest extends TestCase
         $this->assertSame($passwordHash, $user->fresh()->password);
         $this->assertNull($user->fresh()->email_verified_at);
         $this->assertNull($user->fresh()->two_factor_secret);
+        $this->assertSame($branch->id, $user->fresh()->cabang_id);
         $this->get(route('human-capital.users.index'))->assertOk()->assertSee('Updated User')->assertDontSee($passwordHash);
-        $this->get(route('human-capital.users.edit', $user))->assertOk()->assertDontSee($passwordHash);
+        $this->get(route('human-capital.users.edit', $user))->assertOk()->assertDontSee($passwordHash)
+            ->assertSee('value="'.$branch->id.'" selected', false)->assertDontSee('CB-LAMA');
 
-        $this->put(route('human-capital.users.update', $user), [
+        $editPayload = [
             'name' => $user->name, 'username' => $user->username, 'email' => $user->fresh()->email,
             'role_id' => $role->id, 'password' => 'ChangedTest123!', 'password_confirmation' => 'ChangedTest123!',
-        ])->assertSessionHasNoErrors();
+        ];
+        foreach ([$deletedBranch->id, $deletedBranch->id + 1, null] as $invalidBranch) {
+            $this->put(route('human-capital.users.update', $user), $editPayload + ['cabang_id' => $invalidBranch])
+                ->assertSessionHasErrors('cabang_id');
+        }
+        $branch->delete();
+        $this->get(route('human-capital.users.edit', $user))->assertOk()->assertSee('Cabang Jakarta (Tidak Aktif)');
+        $this->put(route('human-capital.users.update', $user), $editPayload + ['cabang_id' => $branch->id])
+            ->assertSessionHasNoErrors();
+
+        $newBranch = $branch->replicate();
+        $newBranch->forceFill(['kode' => 'CB-BDG', 'nama' => 'Cabang Bandung', 'deleted_at' => null])->save();
+        $this->put(route('human-capital.users.update', $user), $editPayload + ['cabang_id' => $newBranch->id])
+            ->assertSessionHasNoErrors();
+        $this->assertSame($newBranch->id, $user->fresh()->cabang_id);
         $this->assertTrue(Hash::check('ChangedTest123!', $user->fresh()->password));
+
+        $this->get(route('human-capital.users.edit', $actor))->assertOk()->assertSee('Belum ditetapkan');
+        $this->put(route('human-capital.users.update', $actor), [
+            'name' => $actor->name, 'username' => $actor->username, 'email' => $actor->email,
+            'role_id' => $actor->role_id, 'cabang_id' => '',
+        ])->assertSessionHasNoErrors();
+        $this->assertNull($actor->fresh()->cabang_id);
+    }
+
+    public function test_master_warehouse_supports_shared_branches_and_limits_branch_staff(): void
+    {
+        $this->actingAs($powerAdmin = $this->userWithRole('Power Admin'));
+        foreach (['JKT' => 'Cabang Jakarta', 'BDG' => 'Cabang Bandung', 'SBY' => 'Cabang Surabaya'] as $code => $name) {
+            $this->post(route('human-capital.branches.store'), array_replace($this->branchData($code), ['nama' => $name]))
+                ->assertSessionHasNoErrors();
+        }
+        $branches = Branch::query()->pluck('id', 'kode');
+        Schema::create('gudang', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('cabang_id')->nullable()->constrained('cabang')->nullOnDelete();
+            $table->string('kode')->unique();
+            $table->string('nama');
+            $table->string('status');
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        $legacy = Warehouse::create(['kode' => 'GDG-LAMA', 'nama' => 'Gudang Lama Surabaya', 'cabang_id' => $branches['SBY'], 'status' => 'active']);
+        (require database_path('migrations/2026_11_21_000002_create_gudang_cabang_table.php'))->up();
+        $this->assertDatabaseHas('gudang_cabang', ['gudang_id' => $legacy->id, 'cabang_id' => $branches['SBY']]);
+
+        $payload = ['kode' => 'GDG-BERSAMA', 'nama' => 'Gudang Bersama', 'status' => 'inactive'];
+        $this->get(route('warehouses.create'))->assertOk()->assertSee('name="cabang_ids[]"', false)->assertSee('multiple');
+        $this->post(route('warehouses.store'), $payload + ['cabang_ids' => [$branches['JKT'], 9999]])
+            ->assertSessionHasErrors('cabang_ids.1');
+        $this->post(route('warehouses.store'), $payload + ['cabang_ids' => [$branches['JKT'], $branches['BDG']]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('warehouses.index'));
+        $shared = Warehouse::where('kode', 'GDG-BERSAMA')->firstOrFail();
+        $this->assertEqualsCanonicalizing([$branches['JKT'], $branches['BDG']], $shared->branches()->allRelatedIds()->all());
+        $this->get(route('warehouses.index'))->assertSee('Cabang Bandung, Cabang Jakarta')->assertSee('Gudang Lama Surabaya');
+
+        $warehouseUser = $this->userWithRole('Warehouse');
+        $warehouseUser->forceFill(['cabang_id' => $branches['JKT']])->save();
+        $this->actingAs($warehouseUser)->get(route('warehouses.index'))->assertOk()->assertSee('Gudang Bersama')
+            ->assertDontSee('Gudang Lama Surabaya')->assertDontSee('Cabang Bandung');
+        $this->get(route('warehouses.create'))->assertOk()->assertSee('Cabang Jakarta')->assertDontSee('name="cabang_ids[]"', false);
+        $local = ['kode' => 'GDG-LOKAL', 'nama' => 'Gudang Buatan Warehouse', 'status' => 'inactive'];
+        $this->post(route('warehouses.store'), $local + ['cabang_ids' => [$branches['SBY']]])->assertSessionHasErrors('cabang_ids');
+        $this->post(route('warehouses.store'), $local)->assertSessionHasNoErrors()->assertRedirect(route('warehouses.index'));
+        $localWarehouse = Warehouse::where('kode', 'GDG-LOKAL')->firstOrFail();
+        $this->assertSame([$branches['JKT']], $localWarehouse->branches()->allRelatedIds()->all());
+        $this->put(route('warehouses.update', $shared), array_replace($payload, ['nama' => 'Gudang Bersama Diperbarui']))
+            ->assertSessionHasNoErrors();
+        $this->assertEqualsCanonicalizing([$branches['JKT'], $branches['BDG']], $shared->branches()->allRelatedIds()->all());
+        $this->get(route('warehouses.edit', $legacy))->assertForbidden();
+        $this->put(route('warehouses.update', $legacy), $payload)->assertForbidden();
+        $this->post(route('warehouses.toggle-status', $legacy))->assertForbidden();
+        $this->delete(route('warehouses.destroy', $legacy))->assertForbidden();
+
+        $admin = $this->userWithRole('Admin');
+        $admin->forceFill(['cabang_id' => $branches['BDG']])->save();
+        $this->actingAs($admin)->get(route('warehouses.index'))->assertOk()->assertSee('Gudang Bersama Diperbarui')
+            ->assertDontSee('Gudang Buatan Warehouse')->assertDontSee('Gudang Lama Surabaya');
+
+        $head = $this->userWithRole('User');
+        $position = JobPosition::create(['kode' => 'WH-BOH', 'nama' => 'Branch Head', 'kategori' => 'branch_head', 'status' => 'active']);
+        Employee::create(array_replace($this->employeeData($position), ['user_id' => $head->id, 'cabang_id' => $branches['JKT']]));
+        $this->actingAs($head)->get(route('warehouses.index'))->assertOk()->assertSee('Gudang Buatan Warehouse')
+            ->assertSee('Gudang Bersama Diperbarui')->assertDontSee('Gudang Lama Surabaya')->assertDontSee('Tambah Gudang');
+        $this->get(route('warehouses.edit', $shared))->assertForbidden();
+        $this->actingAs($this->userWithRole('User'))->get(route('warehouses.index'))->assertForbidden();
+
+        $this->actingAs($warehouseUser)->delete(route('warehouses.destroy', $shared))->assertSessionHas('success');
+        $this->assertDatabaseHas('gudang', ['id' => $shared->id, 'cabang_id' => $branches['BDG'], 'deleted_at' => null]);
+        $this->assertSame([$branches['BDG']], $shared->branches()->allRelatedIds()->all());
+        $this->actingAs($powerAdmin)->put(route('warehouses.update', $shared), $payload + ['cabang_ids' => [$branches['JKT'], $branches['BDG']]])
+            ->assertSessionHasNoErrors();
+        $this->assertEqualsCanonicalizing([$branches['JKT'], $branches['BDG']], $shared->branches()->allRelatedIds()->all());
+    }
+
+    public function test_user_list_displays_and_filters_origin_branch(): void
+    {
+        $this->actingAs($this->userWithRole('Power Admin'));
+        foreach (['CB-JKT' => 'Cabang Jakarta', 'CB-BDG' => 'Cabang Bandung'] as $code => $name) {
+            $this->post(route('human-capital.branches.store'), array_replace($this->branchData($code), ['nama' => $name]))
+                ->assertSessionHasNoErrors();
+        }
+        $jakarta = Branch::where('kode', 'CB-JKT')->firstOrFail();
+        $bandung = Branch::where('kode', 'CB-BDG')->firstOrFail();
+        $this->userWithRole('User')->forceFill(['name' => 'User Cabang A', 'cabang_id' => $jakarta->id])->save();
+        $this->userWithRole('User')->forceFill(['name' => 'User Cabang B', 'cabang_id' => $jakarta->id])->save();
+        $this->userWithRole('User')->forceFill(['name' => 'User Cabang C', 'email' => 'pilihan@example.test', 'cabang_id' => $bandung->id])->save();
+
+        $this->get(route('human-capital.users.index'))->assertOk()
+            ->assertSeeInOrder(['name="cabang_id"', 'name="q"', '>Cabang Asal<', '>Cabang Jakarta<'], false)
+            ->assertSee('Belum ditetapkan')->assertSee('User Cabang C');
+        $this->get(route('human-capital.users.index', ['cabang_id' => $jakarta->id]))->assertOk()
+            ->assertSee('value="'.$jakarta->id.'" selected', false)
+            ->assertSee('User Cabang A')->assertSee('User Cabang B')->assertDontSee('User Cabang C');
+        $this->get(route('human-capital.users.index', ['cabang_id' => $jakarta->id, 'q' => 'User Cabang A']))->assertOk()
+            ->assertSee('User Cabang A')->assertDontSee('User Cabang B');
+        $this->get(route('human-capital.users.index', ['cabang_id' => $jakarta->id, 'q' => 'pilihan']))->assertOk()
+            ->assertSee('User tidak ditemukan.')->assertDontSee('User Cabang C');
+
+        $bandung->delete();
+        $this->get(route('human-capital.users.index'))->assertOk()
+            ->assertSee('>Cabang Bandung<', false)->assertDontSee('CB-BDG');
+        $this->get(route('human-capital.users.index', ['cabang_id' => $bandung->id]))->assertSessionHasErrors('cabang_id');
     }
 
     public function test_admin_cannot_manage_users_or_assign_roles(): void
@@ -251,17 +404,65 @@ class HumanCapitalTest extends TestCase
 
     public function test_existing_team_authorization_is_preserved(): void
     {
-        $owner = $this->userWithRole('User');
+        $branchId = $this->prepareBranchPopulation()['head']->id;
+        $owner = $this->userInBranch('User', $branchId);
         $team = $owner->ownedTeams()->create(['name' => 'HC Team', 'personal_team' => false]);
-        $powerAdmin = $this->userWithRole('Power Admin');
+        $team->forceFill(['cabang_id' => $branchId])->save();
+        $powerAdmin = $this->userInBranch('Power Admin', $branchId);
         $this->assertTrue($powerAdmin->can('update', $team));
         $this->assertTrue($owner->can('update', $team));
-        $this->assertFalse($this->userWithRole('Admin')->can('update', $team));
-        $this->actingAs($powerAdmin)->get(route('human-capital.users.index'))->assertOk()->assertSee('HC Team')->assertSee(route('teams.show', $team), false);
+        $admin = $this->userWithRole('Admin');
+        $this->assertFalse($admin->can('update', $team));
+        $this->actingAs($admin)->get(route('teams.create'))->assertForbidden();
+        $this->assertNull($powerAdmin->currentTeam);
+        $this->actingAs($powerAdmin)->get(route('human-capital.users.index'))->assertOk()
+            ->assertSee('>Teams Group<', false)->assertSee('>Buat Grup<', false)
+            ->assertSee('HC Team')->assertSee(route('teams.show', $team), false);
+        $this->get(route('teams.create'))->assertOk()->assertSee('Detail Teams Group')->assertSee('Buat Grup');
+        $newGroup = app(CreateTeam::class)->create($powerAdmin, ['name' => 'Grup Operasional']);
+        $this->assertDatabaseHas('teams', ['id' => $newGroup->id, 'user_id' => $powerAdmin->id, 'personal_team' => false]);
         $this->get(route('teams.show', $team))->assertOk()->assertSee('HC Team');
-        $member = $this->userWithRole('User');
+        $member = $this->userInBranch('User', $branchId);
         app(AddTeamMember::class)->add($powerAdmin, $team, $member->email, 'user');
         $this->assertDatabaseHas('team_user', ['team_id' => $team->id, 'user_id' => $member->id, 'role' => 'user']);
+
+        $this->assertTrue($owner->switchTeam($team));
+        $this->actingAs($owner)->get(route('teams.show', $team))->assertOk()
+            ->assertSee('HC Team')->assertDontSee(route('purchase-orders.index'), false);
+        $this->get(route('purchase-orders.index'))->assertForbidden();
+    }
+
+    public function test_power_admin_can_remove_a_collaboration_group_but_not_a_personal_team(): void
+    {
+        $branchId = $this->prepareBranchPopulation()['head']->id;
+        $powerAdmin = $this->userInBranch('Power Admin', $branchId);
+        $owner = $this->userInBranch('User', $branchId);
+        $member = $this->userInBranch('Finance', $branchId);
+        $group = $owner->ownedTeams()->create(['name' => 'Grup Kolaborasi', 'personal_team' => false]);
+        $group->forceFill(['cabang_id' => $branchId])->save();
+        $personal = $owner->ownedTeams()->create(['name' => 'Tim Pribadi', 'personal_team' => true]);
+        $personal->forceFill(['cabang_id' => $branchId])->save();
+        $group->users()->attach($member, ['role' => 'user']);
+        $this->assertTrue($member->switchTeam($group));
+        $removeUrl = route('human-capital.teams.destroy', $group);
+        $personalUrl = route('human-capital.teams.destroy', $personal);
+        $indexUrl = route('human-capital.users.index');
+
+        $this->actingAs($this->userWithRole('Admin'))->delete($removeUrl)->assertForbidden();
+        $this->assertDatabaseHas('teams', ['id' => $group->id]);
+
+        $this->actingAs($powerAdmin)->get($indexUrl)->assertOk()
+            ->assertSee('action="'.$removeUrl.'"', false)->assertSee('Hapus grup Grup Kolaborasi?')
+            ->assertDontSee('action="'.$personalUrl.'"', false);
+        $this->from($indexUrl)->delete($personalUrl)->assertRedirect($indexUrl)
+            ->assertSessionHasErrorsIn('deleteTeam', 'team');
+        $this->assertDatabaseHas('teams', ['id' => $personal->id]);
+
+        $this->delete($removeUrl)->assertRedirect($indexUrl)->assertSessionHas('success');
+        $this->assertDatabaseMissing('teams', ['id' => $group->id]);
+        $this->assertDatabaseMissing('team_user', ['team_id' => $group->id]);
+        $this->assertDatabaseHas('users', ['id' => $owner->id, 'role_id' => $owner->role_id]);
+        $this->assertDatabaseHas('users', ['id' => $member->id, 'role_id' => $member->role_id, 'current_team_id' => null]);
     }
 
     #[DataProvider('employmentCategories')]
@@ -1033,6 +1234,14 @@ class HumanCapitalTest extends TestCase
             'two_factor_secret' => encrypt('hc-test-only'),
             'two_factor_confirmed_at' => now(),
         ]);
+    }
+
+    private function userInBranch(string $role, int $branchId): User
+    {
+        $user = $this->userWithRole($role);
+        $user->forceFill(['cabang_id' => $branchId])->save();
+
+        return $user;
     }
 
     private function position(): JobPosition

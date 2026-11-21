@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Http\Controllers\Controller;
 use App\Models\Item;
 use App\Models\Supplier;
 use App\Models\Unit;
 use App\Models\Warehouse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ItemController extends Controller
@@ -126,8 +126,8 @@ class ItemController extends Controller
             'suppliers' => Supplier::query()->orderBy('nama')->get(),
             'warehouses' => Warehouse::query()->orderBy('nama')->get(),
             'units' => Unit::query()->orderBy('nama')->get(),
-            'itemTypes' => DB::table('jenis_barang')->orderBy('nama')->get(),
-            'itemGroups' => DB::table('group_barang')->orderBy('nama')->get(),
+            'itemTypes' => BranchData::table('jenis_barang')->orderBy('nama')->get(),
+            'itemGroups' => BranchData::table('group_barang')->orderBy('nama')->get(),
         ];
     }
 

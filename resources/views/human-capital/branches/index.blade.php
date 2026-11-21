@@ -7,7 +7,7 @@
                         <h1 class="text-xl font-semibold text-gray-900">E-Branch</h1>
                         <p class="text-sm text-gray-500">Managed Human Capital · Master cabang kantor dan lokasi.</p>
                     </div>
-                    @if (!$showForm)
+                    @if (!$showForm && \App\Support\BranchData::id() === null)
                         <a href="{{ route('human-capital.branches.create') }}" class="rounded-md bg-indigo-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-indigo-700">Tambah Cabang</a>
                     @endif
                 </div>

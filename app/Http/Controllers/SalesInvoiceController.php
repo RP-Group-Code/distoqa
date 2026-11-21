@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Penjualan;
@@ -225,7 +226,7 @@ class SalesInvoiceController extends Controller
             $validated['details']
         );
 
-        $sourceCustomerId = DB::table('load_barang_head')
+        $sourceCustomerId = BranchData::table('load_barang_head')
             ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
             ->join('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
             ->where('load_barang_head.id', $validated['load_barang_head_id'])

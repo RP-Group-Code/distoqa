@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\JobPosition;
@@ -23,7 +24,7 @@ class EmployeeController extends Controller
         ]);
         $search = $filters['q'] ?? '';
         $selectedBranch = $filters['cabang_id'] ?? '';
-        $branches = Branch::orderByRaw('CASE WHEN kode = ? THEN 0 ELSE 1 END', ['0001'])->orderBy('nama')->get(['id', 'kode', 'nama']);
+        $branches = BranchData::scope(Branch::query(), 'cabang')->orderByRaw('CASE WHEN kode = ? THEN 0 ELSE 1 END', ['0001'])->orderBy('nama')->get(['id', 'kode', 'nama']);
         $employees = Employee::query()->with(['jobPosition', 'officeBranch'])
             ->when($selectedBranch !== '', fn ($query) => $query->where('cabang_id', $selectedBranch))
             ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
@@ -92,16 +93,16 @@ class EmployeeController extends Controller
             }
         })->orderBy('nama')->get(['id', 'nama', 'status', 'kategori']);
         $positionRules = $positions->mapWithKeys(fn (JobPosition $position) => [$position->id => $position->employmentRule()])->all();
-        $users = User::query()->whereNotIn('id', Employee::query()->whereNotNull('user_id')
+        $users = BranchData::scope(User::query(), 'users')->whereNotIn('id', Employee::query()->whereNotNull('user_id')
             ->when($employee->exists, fn ($query) => $query->where('id', '!=', $employee->id))->select('user_id'))
             ->orderBy('name')->get(['id', 'name', 'username']);
-        $branches = Branch::withTrashed()->where(function ($query) use ($employee) {
+        $branches = BranchData::scope(Branch::withTrashed(), 'cabang')->where(function ($query) use ($employee) {
             $query->whereNull('deleted_at');
             if ($employee->cabang_id) {
                 $query->orWhere('id', $employee->cabang_id);
             }
         })->orderByRaw('CASE WHEN kode = ? THEN 0 ELSE 1 END', ['0001'])->orderBy('nama')->get(['id', 'kode', 'nama', 'deleted_at']);
-        $defaultBranch = $branches->firstWhere('kode', '0001')?->id;
+        $defaultBranch = BranchData::id() ?? $branches->firstWhere('kode', '0001')?->id;
 
         return compact('employee', 'positions', 'users', 'positionRules', 'branches', 'defaultBranch');
     }

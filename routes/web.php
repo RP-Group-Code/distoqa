@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BadStockController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\BranchTransactionController;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
@@ -51,9 +52,10 @@ Route::middleware([
     Route::post('/two-factor/setup/start', [TwoFactorSetupController::class, 'start'])->name('twofactor.setup.start');
     Route::post('/two-factor/setup/confirm', [TwoFactorSetupController::class, 'confirm'])->name('twofactor.setup.confirm');
 
-    Route::middleware('twofactor.enforced')->group(function () {
+    Route::middleware(['twofactor.enforced', 'branch.context'])->group(function () {
         Route::prefix('human-capital')->name('human-capital.')->middleware('role.access')->group(function () {
             Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
+            Route::delete('teams/{team}', [HumanCapitalUserController::class, 'destroyTeam'])->name('teams.destroy');
             Route::resource('employees', EmployeeController::class);
             Route::resource('positions', JobPositionController::class)->except('show');
             Route::resource('branches', BranchController::class)->only(['index', 'create', 'store', 'edit', 'update']);
@@ -62,9 +64,9 @@ Route::middleware([
             Route::resource('transfers', EmployeeTransferController::class)->only(['index', 'create', 'store']);
         });
 
-        Route::get('/dashboard', function () {
-            return view('dashboard');
-        })->name('dashboard');
+        Route::get('/dashboard', [BranchTransactionController::class, 'dashboard'])->name('dashboard');
+        Route::get('transaksi-cabang', [BranchTransactionController::class, 'index'])->name('branch-transactions.index');
+        Route::get('transaksi-cabang/{transaction}', [BranchTransactionController::class, 'show'])->whereNumber('transaction')->name('branch-transactions.show');
 
         Route::resource('barang', ItemController::class)
             ->middleware('role.access')
@@ -109,13 +111,11 @@ Route::middleware([
             ->names('salesmen');
 
         Route::resource('gudang', WarehouseController::class)
-            ->middleware('role.access:operations')
             ->except(['show'])
             ->parameters(['gudang' => 'warehouse'])
             ->names('warehouses');
 
         Route::post('gudang/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])
-            ->middleware('role.access:operations')
             ->name('warehouses.toggle-status');
 
         Route::resource('jenis-mobil', CarTypeController::class)

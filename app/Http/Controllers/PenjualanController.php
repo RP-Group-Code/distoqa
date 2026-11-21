@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BranchData;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Penjualan;
@@ -175,7 +176,7 @@ class PenjualanController extends Controller
             $validated['details']
         );
 
-        $sourceCustomerId = DB::table('sales_invoice_head')
+        $sourceCustomerId = BranchData::table('sales_invoice_head')
             ->where('id', $validated['sales_invoice_head_id'])
             ->where('payment_status', 'paid')
             ->whereNull('deleted_at')
