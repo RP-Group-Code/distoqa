@@ -844,6 +844,8 @@ class BranchIsolationTest extends TestCase
         $this->assertArrayNotHasKey('transaction_otp', session('_old_input', []));
         $this->assertArrayNotHasKey('current_password', session('_old_input', []));
         $this->assertDatabaseMissing('purchase_order_head', ['id' => $id, 'status' => 'approved']);
+        $this->post($url, ['status' => 'approved'] + $credentials)
+            ->assertSessionHasErrors(['ids' => 'Centang minimal satu transaksi yang ingin diubah statusnya.']);
         $this->post($url, $payload + $credentials)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('purchase_order_head', ['id' => $id, 'status' => 'approved']);
         $this->post($url, $payload + $credentials)->assertSessionHasErrors('confirmation');

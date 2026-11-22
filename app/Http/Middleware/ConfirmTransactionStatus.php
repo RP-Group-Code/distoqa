@@ -28,6 +28,10 @@ class ConfirmTransactionStatus
 
     public function handle(Request $request, Closure $next)
     {
+        if ($request->routeIs('*.bulk-status') && (!$request->has('ids') || $request->input('ids') === [])) {
+            throw ValidationException::withMessages(['ids' => 'Centang minimal satu transaksi yang ingin diubah statusnya.']);
+        }
+
         $field = $request->routeIs('sales-invoices.*') ? 'payment_status' : 'status';
         if (!$request->routeIs('*.store', '*.update', '*.bulk-status') || !in_array($request->input($field), self::statuses($request), true)) {
             return $next($request);

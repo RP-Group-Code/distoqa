@@ -135,9 +135,16 @@ async function showConfirmModal(action, { confirmTitle, confirmMessage, confirmL
 
 const protectedStatuses = document.querySelector('meta[name="transaction-confirm-statuses"]')?.content.split(',').filter(Boolean) || [];
 
-async function confirmTransactionStatus(form, status) {
-    const count = form.querySelector('[name="ids[]"]') || form.hasAttribute('data-bulk-status-bar')
-        ? new FormData(form).getAll('ids[]').length : 1;
+// Keep the original rows accessible when DataTables detaches a page or filters it out.
+const bulkStatusRows = new WeakMap();
+document.addEventListener('DOMContentLoaded', () => {
+    for (const form of document.querySelectorAll('form[data-bulk-status-bar]')) {
+        const rows = document.querySelectorAll(`[data-row-check][form="${CSS.escape(form.id)}"]`);
+        bulkStatusRows.set(form, [...rows]);
+    }
+});
+
+async function confirmTransactionStatus(status, count) {
     const result = await Swal.fire({
         titleText: 'Konfirmasi status ' + status.replaceAll('_', ' '),
         html: `<p>Verifikasi akun untuk menyimpan status pada ${count} transaksi.</p>
@@ -189,7 +196,16 @@ document.addEventListener(
             return;
         }
 
-        const credentials = needsCredentials ? await confirmTransactionStatus(form, status) : null;
+        const isBulk = form.hasAttribute('data-bulk-status-bar');
+        const ids = isBulk ? [...new Set((bulkStatusRows.get(form) || Array.from(form.elements))
+            .filter(row => row.matches('[data-row-check]') && row.checked && !row.disabled)
+            .map(row => row.value))] : [];
+        if (isBulk && !ids.length) {
+            await Swal.fire({ icon: 'warning', titleText: 'Pilih transaksi terlebih dahulu', text: 'Centang minimal satu transaksi yang ingin diubah statusnya.' });
+            return;
+        }
+
+        const credentials = needsCredentials ? await confirmTransactionStatus(status, isBulk ? ids.length : 1) : null;
         if (needsCredentials ? !credentials : !await showConfirmModal(action, form.dataset)) {
             return;
         }
@@ -202,6 +218,12 @@ document.addEventListener(
             form.append(input);
             return input;
         });
+        // Submit exactly the selection shown in the confirmation, including detached rows.
+        const includeSelection = ({ formData }) => {
+            formData.delete('ids[]');
+            ids.forEach(id => formData.append('ids[]', id));
+        };
+        if (isBulk) form.addEventListener('formdata', includeSelection);
         try {
             form.dataset.confirmApproved = 'true';
             if (typeof form.requestSubmit === 'function') {
@@ -210,6 +232,7 @@ document.addEventListener(
                 HTMLFormElement.prototype.submit.call(form);
             }
         } finally {
+            form.removeEventListener('formdata', includeSelection);
             delete form.dataset.confirmApproved;
             fields.forEach(field => field.remove());
         }

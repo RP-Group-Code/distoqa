@@ -228,7 +228,7 @@ class SalesOrderController extends Controller
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
             'salesman_id' => $mobile ? ['exclude'] : ['nullable', 'integer'],
-            'status' => $mobile ? ['exclude'] : ['required', 'string', 'max:50'],
+            'status' => $mobile ? ['exclude'] : ['required', 'in:draft,approved,pending,cancelled,post'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             ...$detailRules,
