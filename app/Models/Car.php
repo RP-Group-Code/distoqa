@@ -20,10 +20,16 @@ class Car extends Model
         'plat_nomor',
         'nama',
         'status',
+        'driver_user_id',
     ];
 
     public function carType(): BelongsTo
     {
         return $this->belongsTo(CarType::class, 'jenis_mobil_id');
+    }
+
+    public function driver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'driver_user_id');
     }
 }

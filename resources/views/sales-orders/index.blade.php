@@ -1,7 +1,4 @@
 <x-app-layout title="Sales Order">
-    @php
-        $canEditPosted = auth()->user()?->isAdmin() ?? false;
-    @endphp
     <div class="py-8">
         <div class="mx-auto w-full px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -58,9 +55,10 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
                             @forelse ($salesOrders as $salesOrder)
+                                @php($editLocked = \App\Support\TransactionEditLock::isLocked($salesOrder->status))
                                 <tr>
                                     <td class="px-4 py-3">
-                                        <input type="checkbox" name="ids[]" value="{{ $salesOrder->id }}" form="sales-order-bulk-status-form" data-row-check class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                                        <input type="checkbox" name="ids[]" value="{{ $salesOrder->id }}" form="sales-order-bulk-status-form" @disabled($editLocked) @unless($editLocked) data-row-check @endunless class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
                                     </td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $salesOrder->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $salesOrder->customer?->nama ?: '-' }}</td>
@@ -73,7 +71,11 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ optional($salesOrder->created_at)->format('Y-m-d H:i') }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            @if ($salesOrder->status !== 'post' || $canEditPosted)
+                                            @include('transactions._print-button', ['type' => 'sales-orders', 'transaction' => $salesOrder])
+
+                                            @if ($editLocked)
+                                                <button type="button" disabled class="inline-flex items-center rounded-md border border-gray-200 bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-500">Edit</button>
+                                            @else
                                                 <a href="{{ route('sales-orders.edit', $salesOrder) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
                                             @endif
 

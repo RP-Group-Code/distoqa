@@ -30,6 +30,7 @@ class HumanCapitalUserController extends Controller
         'Warehouse' => [70, 79],
         'Salesman' => [80, 199],
         'User' => [200, 300],
+        'Driver' => [301, 399],
     ];
 
     public function index(Request $request): View

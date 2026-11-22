@@ -1,18 +1,13 @@
 @php
     $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
-    $itemMap = $items->keyBy('id');
-
     $detailRows = old('details');
 
-    if ($detailRows === null) {
+    if ($mobile) {
+        $detailRows ??= $mobileDetailRows;
+    } elseif ($detailRows === null) {
         $detailRows = isset($salesOrder)
-            ? $salesOrder->details->map(function ($detail) use ($itemMap, $itemQtyBreakdowns) {
-                $breakdown = $itemQtyBreakdowns[$detail->barang_id] ?? [
-                    'qty_level1' => 0,
-                    'qty_level2' => 0,
-                    'qty_level3' => 0,
-                    'qty_level4' => 0,
-                ];
+            ? $salesOrder->details->map(function ($detail) use ($detailQtyBreakdowns) {
+                $breakdown = $detailQtyBreakdowns[$detail->id] ?? [];
 
                 return [
                     'barang_id' => $detail->barang_id,
@@ -34,11 +29,11 @@
     if (empty($detailRows)) {
         $detailRows = [[
             'barang_id' => '',
-            'qty' => 1,
+            'qty' => 0,
             'qty_level1' => 0,
             'qty_level2' => 0,
             'qty_level3' => 0,
-            'qty_level4' => 1,
+            'qty_level4' => 0,
             'unit_price' => 0,
             'dpp' => 0,
             'ppn' => 11,
@@ -48,12 +43,28 @@
     }
 @endphp
 
-<div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-    <div>
-        <x-label for="doc_no" value="Doc No" />
-        <x-input id="doc_no" name="doc_no" type="text" class="mt-1 block w-full bg-gray-100" :value="old('doc_no', $docNo ?? ($salesOrder->doc_no ?? ''))" readonly required />
-        <x-input-error for="doc_no" class="mt-2" />
+@if ($mobile)
+    <div class="mobile-order-summary">
+        <div>
+            <p class="mobile-order-caption">No. Dokumen</p>
+            <h1>{{ $docNo }}</h1>
+        </div>
+        <div>
+            <p class="mobile-order-caption">Status</p>
+            <span class="mobile-chip">{{ \Illuminate\Support\Str::headline($salesOrder->status ?? 'draft') }}</span>
+        </div>
+        <a href="{{ route('mobile.listing', 'orders') }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">Kembali</a>
     </div>
+@endif
+
+<div class="{{ $mobile ? '' : 'grid grid-cols-1 gap-4 md:grid-cols-3' }}">
+    @unless ($mobile)
+        <div>
+            <x-label for="doc_no" value="Doc No" />
+            <x-input id="doc_no" name="doc_no" type="text" class="mt-1 block w-full bg-gray-100" :value="old('doc_no', $docNo ?? ($salesOrder->doc_no ?? ''))" readonly required />
+            <x-input-error for="doc_no" class="mt-2" />
+        </div>
+    @endunless
 
     <div>
         <x-label for="customer_id" value="Customer" />
@@ -66,24 +77,27 @@
         <x-input-error for="customer_id" class="mt-2" />
     </div>
 
-    <div>
-        <x-label for="status" value="Status" />
-        @if (isset($salesOrder))
-            <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
-                @foreach ($statusOptions as $statusOption)
-                    <option value="{{ $statusOption }}" @selected(old('status', $salesOrder->status ?? 'draft') === $statusOption)>{{ ucfirst(str_replace('_', ' ', $statusOption)) }}</option>
-                @endforeach
-            </select>
-        @else
-            <input type="hidden" name="status" value="draft">
-            <select id="status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
-                <option value="draft" selected>Draft</option>
-            </select>
-        @endif
-        <x-input-error for="status" class="mt-2" />
-    </div>
+    @unless ($mobile)
+        <div>
+            <x-label for="status" value="Status" />
+            @if (isset($salesOrder))
+                <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                    @foreach ($statusOptions as $statusOption)
+                        <option value="{{ $statusOption }}" @selected(old('status', $salesOrder->status ?? 'draft') === $statusOption)>{{ ucfirst(str_replace('_', ' ', $statusOption)) }}</option>
+                    @endforeach
+                </select>
+            @else
+                <input type="hidden" name="status" value="draft">
+                <select id="status" class="mt-1 block w-full rounded-md border-gray-300 bg-gray-100 text-gray-500 shadow-sm" disabled>
+                    <option value="draft" selected>Draft</option>
+                </select>
+            @endif
+            <x-input-error for="status" class="mt-2" />
+        </div>
+    @endunless
 </div>
 
+@unless ($mobile)
 <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
     <div>
         <x-label for="salesman_id" value="Salesman" />
@@ -96,29 +110,26 @@
         <x-input-error for="salesman_id" class="mt-2" />
     </div>
 
-    <div>
-        <x-label for="cabang_id" value="Cabang" />
-        <select id="cabang_id" name="cabang_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih cabang">
-            <option value="">Pilih cabang</option>
-            @foreach ($cabangs as $cabang)
-                <option value="{{ $cabang->id }}" @selected((string) old('cabang_id', $salesOrder->cabang_id ?? '') === (string) $cabang->id)>{{ $cabang->nama }} {{ $cabang->kode ? '(' . $cabang->kode . ')' : '' }}</option>
-            @endforeach
-        </select>
-        <x-input-error for="cabang_id" class="mt-2" />
-    </div>
 </div>
+@endunless
 
 <div class="mt-6">
     <div class="mb-2 flex items-center justify-between">
         <h2 class="text-sm font-semibold text-gray-900">Detail Barang</h2>
         <button type="button" id="add-row" class="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Tambah Baris</button>
     </div>
+    <p id="sales-order-stock-warning" role="alert" class="mb-3 rounded-md bg-rose-50 p-3 text-sm text-rose-700" @if ($availableStock !== null) hidden @endif>{{ $availableStock === null ? $unavailableWarehouseMessage : '' }}</p>
 
-    <div class="overflow-x-auto rounded-lg border border-gray-200">
-        <table class="min-w-full divide-y divide-gray-200">
+    <div class="mobile-order-details overflow-x-auto rounded-lg border border-gray-200">
+        <table class="min-w-full divide-y divide-gray-200" @if ($mobile) data-datatable="false" @endif>
             <thead class="bg-gray-50">
                 <tr>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
+                    @if ($mobile)
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Satuan</th>
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Jumlah</th>
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Diskon (%)</th>
+                    @else
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Harga Satuan</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 1</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Isi 2</th>
@@ -129,13 +140,17 @@
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">PPN (%)</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Disc (%)</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total</th>
+                    @endif
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                 </tr>
             </thead>
             <tbody id="detail-body" class="divide-y divide-gray-100 bg-white">
                 @foreach ($detailRows as $index => $detail)
+                    @if ($mobile)
+                        @include('sales-orders._mobile-item-row')
+                    @else
                     <tr>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="Barang">
                             <select name="details[{{ $index }}][barang_id]" data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                                 <option value="">Pilih barang</option>
                                 @foreach ($items as $item)
@@ -165,7 +180,7 @@
                             </select>
                             <div class="mt-1 text-[12px] font-medium text-gray-500 stock-info-label"></div>
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="Harga Satuan">
                             <input type="number" data-field="unit_price" value="{{ $detail['unit_price'] ?? 0 }}" min="0" step="0.01" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
                         </td>
                         <td class="px-3 py-2 align-top">
@@ -184,26 +199,27 @@
                             <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="4">Isi 4</label>
                             <input type="number" name="details[{{ $index }}][qty_level4]" data-field="qty_level4" value="{{ $detail['qty_level4'] ?? 0 }}" min="0" step="0.01" class="qty-level-input qty-level-4 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="4">
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="Qty Dasar">
                             <input type="hidden" name="details[{{ $index }}][qty]" data-field="qty" value="{{ $detail['qty'] ?? 0 }}" class="qty-input">
                             <input type="number" value="{{ $detail['qty'] ?? 0 }}" min="0" step="0.01" class="qty-base-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="DPP">
                             <input type="number" name="details[{{ $index }}][dpp]" data-field="dpp" value="{{ $detail['dpp'] ?? 0 }}" min="0" step="0.01" class="dpp-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly required>
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="PPN (%)">
                             <input type="number" name="details[{{ $index }}][ppn]" data-field="ppn" value="{{ $detail['ppn'] ?? 11 }}" min="0" step="0.01" class="ppn-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="Diskon (%)">
                             <input type="number" name="details[{{ $index }}][disc]" data-field="disc" value="{{ $detail['disc'] ?? 0 }}" min="0" max="100" step="0.01" class="disc-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                         </td>
-                        <td class="px-3 py-2 align-top">
+                        <td class="px-3 py-2 align-top" data-mobile-label="Total">
                             <input type="text" value="{{ number_format((float) ($detail['total'] ?? 0), 2, ',', '.') }}" class="total-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
                         </td>
                         <td class="px-3 py-2 align-top">
                             <button type="button" class="remove-row rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Hapus</button>
                         </td>
                     </tr>
+                    @endif
                 @endforeach
             </tbody>
         </table>
@@ -211,8 +227,11 @@
 </div>
 
 <template id="detail-row-template">
+    @if ($mobile)
+        @include('sales-orders._mobile-item-row', ['detail' => []])
+    @else
     <tr>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="Barang">
             <select data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                 <option value="">Pilih barang</option>
                 @foreach ($items as $item)
@@ -241,7 +260,7 @@
             </select>
             <div class="mt-1 text-[12px] font-medium text-gray-500 stock-info-label"></div>
         </td>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="Harga Satuan">
             <input type="number" data-field="unit_price" min="0" step="0.01" value="0" class="unit-price-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
         </td>
         <td class="px-3 py-2 align-top">
@@ -258,29 +277,32 @@
         </td>
         <td class="px-3 py-2 align-top">
             <label class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-gray-500 qty-level-label" data-level-label="4">Isi 4</label>
-            <input type="number" data-field="qty_level4" min="0" step="0.01" value="1" class="qty-level-input qty-level-4 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="4">
+            <input type="number" data-field="qty_level4" min="0" step="0.01" value="0" class="qty-level-input qty-level-4 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-level="4">
         </td>
-        <td class="px-3 py-2 align-top">
-            <input type="hidden" data-field="qty" value="1" class="qty-input">
-            <input type="number" value="1" min="0" step="0.01" class="qty-base-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
+        <td class="px-3 py-2 align-top" data-mobile-label="Qty Dasar">
+            <input type="hidden" data-field="qty" value="0" class="qty-input">
+            <input type="number" value="0" min="0" step="0.01" class="qty-base-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
         </td>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="DPP">
             <input type="number" data-field="dpp" min="0" step="0.01" value="0" class="dpp-input block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly required>
         </td>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="PPN (%)">
             <input type="number" data-field="ppn" min="0" step="0.01" value="11" class="ppn-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
         </td>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="Diskon (%)">
             <input type="number" data-field="disc" min="0" max="100" step="0.01" value="0" class="disc-input block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
         </td>
-        <td class="px-3 py-2 align-top">
+        <td class="px-3 py-2 align-top" data-mobile-label="Total">
             <input type="text" value="0,00" class="total-display block w-full rounded-md border-gray-200 bg-gray-100 text-sm text-gray-700" readonly>
         </td>
         <td class="px-3 py-2 align-top">
             <button type="button" class="remove-row rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Hapus</button>
         </td>
     </tr>
+    @endif
 </template>
+
+<x-duplicate-item-warning />
 
 @push('scripts')
     <script>
@@ -290,6 +312,11 @@
             const template = document.getElementById('detail-row-template');
             const customerSelect = document.getElementById('customer_id');
             const salesPrices = @json($salesPrices);
+            const mobile = @js($mobile);
+            const mobileItemUnits = @js($mobileItemUnits);
+            const availableStock = @js($availableStock);
+            const unavailableWarehouseMessage = @js($unavailableWarehouseMessage);
+            const stockWarning = document.getElementById('sales-order-stock-warning');
 
             if (!detailBody || !addRowButton || !template || !customerSelect) {
                 return;
@@ -314,6 +341,38 @@
             const normalizeNumber = (value) => {
                 const number = parseFloat(value || '0');
                 return Number.isFinite(number) ? number : 0;
+            };
+
+            const quantityFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+            const formatStockQuantity = (value) => quantityFormat.format(value / 100);
+
+            const updateStockWarning = () => {
+                const requested = new Map();
+                if (availableStock !== null) {
+                    detailBody.querySelectorAll('tr').forEach((row) => {
+                        const item = getSelectedItemOption(row);
+                        if (!item?.value) return;
+
+                        const qty = Math.round(normalizeNumber(row.querySelector('.qty-input')?.value) * 100);
+                        const previous = requested.get(item.value)?.quantity ?? 0;
+                        requested.set(item.value, { name: item.dataset.baseLabel || item.textContent.trim(), quantity: previous + qty });
+                    });
+                }
+
+                const shortages = [];
+                for (const [itemId, { name, quantity }] of requested) {
+                    const available = Math.round((availableStock[itemId] ?? 0) * 100);
+                    if (quantity <= available) continue;
+
+                    const unit = mobile ? 'satuan dasar' : 'PCS';
+                    shortages.push(`${name} — tersedia ${formatStockQuantity(available)} ${unit}, diminta ${formatStockQuantity(quantity)} ${unit}, kurang ${formatStockQuantity(quantity - available)} ${unit}.`);
+                }
+
+                const message = availableStock === null ? unavailableWarehouseMessage : shortages.join(' · ');
+                if (stockWarning.textContent !== message) stockWarning.textContent = message;
+                stockWarning.hidden = !message;
+
+                return message;
             };
 
             const getSelectedGroupCustomer = () => {
@@ -364,16 +423,18 @@
                 }
 
                 const activeCandidates = candidates.filter((price) => isActivePrice(price));
-                const selectedPool = activeCandidates.length ? activeCandidates : candidates;
+                const selectedPool = activeCandidates.length || mobile ? activeCandidates : candidates;
                 const selected = [...selectedPool].sort(sortByLatest)[0];
                 return selected || null;
             };
 
             const reindexRows = () => {
-                detailBody.querySelectorAll('tr').forEach((row, index) => {
+                const rows = detailBody.querySelectorAll('tr');
+                rows.forEach((row, index) => {
                     row.querySelectorAll('[data-field]').forEach((field) => {
                         field.name = `details[${index}][${field.dataset.field}]`;
                     });
+                    if (mobile) row.querySelector('.remove-row').hidden = rows.length === 1;
                 });
             };
 
@@ -390,8 +451,10 @@
                     }
 
                     const baseLabel = option.dataset.baseLabel || option.textContent;
-                    const priceRecord = pickPriceRecord(option.value, groupCustomerId);
-                    option.textContent = `${baseLabel} | ${priceRecord ? formatNumber(Number(priceRecord.harga || 0)) : '-'}`;
+                    if (!mobile) {
+                        const priceRecord = pickPriceRecord(option.value, groupCustomerId);
+                        option.textContent = `${baseLabel} | ${priceRecord ? formatNumber(Number(priceRecord.harga || 0)) : '-'}`;
+                    }
                 });
                 
                 if (stockLabelDiv) {
@@ -439,7 +502,32 @@
                 }));
             };
 
+            const refreshMobileUnits = (row) => {
+                const unit = row.querySelector('.mobile-quantity-unit');
+                const itemId = row.querySelector('.barang-select').value;
+                if (unit.dataset.itemId === itemId) return;
+
+                const firstRender = unit.dataset.itemId === undefined;
+                if (!firstRender) {
+                    row.querySelector('.mobile-quantity').value = '';
+                    row.querySelector('.mobile-discount').value = '';
+                }
+
+                const options = Object.entries(mobileItemUnits[itemId] ?? {})
+                    .map(([level, { label }]) => new Option(label, level));
+                unit.replaceChildren(new Option('Pilih satuan', ''), ...options);
+                unit.disabled = options.length === 0;
+                unit.value = firstRender && options.some((option) => option.value === unit.dataset.selectedLevel)
+                    ? unit.dataset.selectedLevel : '';
+                unit.dataset.itemId = itemId;
+            };
+
             const refreshQtyLevelFields = (row) => {
+                if (mobile) {
+                    refreshMobileUnits(row);
+                    return;
+                }
+
                 getItemLevels(row).forEach((levelData) => {
                     if (levelData.label) {
                         let text = levelData.code || `Isi ${levelData.level}`;
@@ -464,56 +552,19 @@
                 });
             };
 
-            const decomposeBaseQty = (baseQty, levels) => {
-                let remaining = Math.max(0, normalizeNumber(baseQty));
-                const quantities = {
-                    1: 0,
-                    2: 0,
-                    3: 0,
-                    4: 0
-                };
+            const syncBaseQtyFromLevels = (row) => {
+                if (mobile) {
+                    const itemId = row.querySelector('.barang-select').value;
+                    const level = row.querySelector('.mobile-quantity-unit').value;
+                    const quantity = row.querySelector('.mobile-quantity');
+                    const factor = mobileItemUnits[itemId]?.[level]?.factor ?? 0;
+                    quantity.disabled = factor <= 0;
+                    row.querySelector('.qty-input').value = (normalizeNumber(quantity.value) * factor).toFixed(2);
+                    return;
+                }
 
-                levels.forEach((levelData) => {
-                    if (!levelData.factor) {
-                        return;
-                    }
-
-                    if (levelData.factor === 1) {
-                        quantities[levelData.level] = remaining;
-                        remaining = 0;
-                        return;
-                    }
-
-                    const count = Math.floor(remaining / levelData.factor);
-                    quantities[levelData.level] = count;
-                    remaining -= count * levelData.factor;
-                });
-
-                return quantities;
-            };
-
-            const syncQtyLevelsFromBase = (row, baseQty) => {
-                const levels = getItemLevels(row);
-                const quantities = decomposeBaseQty(baseQty, levels);
-
-                levels.forEach((levelData) => {
-                    if (levelData.input && !levelData.input.disabled) {
-                        levelData.input.value = quantities[levelData.level] ?? 0;
-                    }
-                });
-            };
-
-            const syncBaseQtyFromLevels = (row, changedLevel = null) => {
-                const levels = getItemLevels(row);
-                let baseQty = 0;
-
-                levels.forEach((levelData) => {
-                    if (!levelData.factor || !levelData.input || levelData.input.disabled) {
-                        return;
-                    }
-
-                    baseQty += normalizeNumber(levelData.input.value) * levelData.factor;
-                });
+                const levels = getItemLevels(row).filter(({ factor, input }) => factor > 0 && input && !input.disabled);
+                const baseQty = levels.reduce((qty, { input, factor }) => qty + normalizeNumber(input.value) * factor, 0);
 
                 const qtyInput = row.querySelector('.qty-input');
                 const qtyBaseDisplay = row.querySelector('.qty-base-display');
@@ -526,14 +577,11 @@
                     qtyBaseDisplay.value = baseQty.toFixed(2);
                 }
 
-                if (changedLevel !== null) {
-                    syncQtyLevelsFromBase(row, baseQty);
-                }
-
-                return baseQty;
             };
 
             const calculateRow = (row) => {
+                if (mobile) return;
+
                 const qty = normalizeNumber(row.querySelector('.qty-input')?.value || '0');
                 const unitPrice = normalizeNumber(row.querySelector('.unit-price-input')?.value || '0');
                 const ppn = normalizeNumber(row.querySelector('.ppn-input')?.value || '0');
@@ -638,17 +686,38 @@
             addRowButton.addEventListener('click', addRow);
             customerSelect.addEventListener('change', () => applyCustomerPricingToAllRows(true));
 
+            detailBody.closest('form').addEventListener('crud:before-confirm', (event) => {
+                const message = updateStockWarning();
+                if (!message) return;
+
+                event.preventDefault();
+                window.Swal.fire({
+                    icon: 'warning',
+                    titleText: availableStock === null ? 'Gudang penjualan belum tersedia' : 'Stok tidak mencukupi',
+                    text: message,
+                    confirmButtonText: 'Tutup',
+                    confirmButtonColor: '#4f46e5',
+                });
+            });
+
             detailBody.addEventListener('click', function (event) {
                 const button = event.target.closest('.remove-row');
                 if (!button) return;
                 if (detailBody.querySelectorAll('tr').length <= 1) return;
                 button.closest('tr')?.remove();
                 reindexRows();
+                updateStockWarning();
             });
 
             detailBody.addEventListener('change', function (event) {
                 const row = event.target.closest('tr');
                 if (!row) return;
+
+                if (event.target.classList.contains('mobile-quantity-unit')) {
+                    syncBaseQtyFromLevels(row);
+                    updateStockWarning();
+                    return;
+                }
 
                 if (event.target.classList.contains('barang-select')) {
                     refreshItemLabels(row);
@@ -656,6 +725,7 @@
                     syncBaseQtyFromLevels(row);
                     const priceRecord = syncRowPrice(row);
                     calculateRow(row);
+                    updateStockWarning();
 
                     if (!priceRecord && event.target.value) {
                         const group = getSelectedGroupCustomer();
@@ -671,9 +741,10 @@
                 const row = event.target.closest('tr');
                 if (!row) return;
 
-                if (event.target.classList.contains('qty-level-input')) {
-                    syncBaseQtyFromLevels(row, Number(event.target.dataset.level || 0));
+                if (event.target.matches('.qty-level-input, .mobile-quantity')) {
+                    syncBaseQtyFromLevels(row);
                     calculateRow(row);
+                    updateStockWarning();
                     return;
                 }
 
@@ -683,7 +754,7 @@
             });
 
             detailBody.addEventListener('keydown', function (event) {
-                if (!isDesktopInputMode()) return;
+                if (mobile || !isDesktopInputMode()) return;
                 if (event.key !== 'Enter' && event.key !== 'Tab') return;
                 if (event.key === 'Tab' && event.shiftKey) return;
 
@@ -717,6 +788,7 @@
 
             applyCustomerPricingToAllRows();
             reindexRows();
+            updateStockWarning();
         });
     </script>
 @endpush

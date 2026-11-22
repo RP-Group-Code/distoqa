@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Delivery;
 use App\Models\SalesOrder;
 use App\Support\DocumentNumberGenerator;
+use App\Support\TransactionEditLock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,8 @@ class DeliveryController extends Controller
 
     public function edit(Delivery $delivery): View
     {
+        TransactionEditLock::ensureEditable($delivery->status);
+
         return view('deliveries.edit', array_merge(
             [
                 'delivery' => $delivery->load(['details.item']),
@@ -73,9 +76,12 @@ class DeliveryController extends Controller
 
     public function update(Request $request, Delivery $delivery): RedirectResponse
     {
-        $validated = $this->validateDelivery($request);
+        DB::transaction(function () use ($request, $delivery): void {
+            $delivery = Delivery::query()->lockForUpdate()->findOrFail($delivery->getKey());
+            TransactionEditLock::ensureEditable($delivery->status);
 
-        DB::transaction(function () use ($delivery, $validated): void {
+            $validated = $this->validateDelivery($request);
+
             $delivery->update([
                 'sales_order_head_id' => $validated['sales_order_head_id'],
                 'status' => $validated['status'],
@@ -128,6 +134,8 @@ class DeliveryController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(Delivery::query(), $validated['ids']);
+
             $salesOrderIds = Delivery::query()
                 ->whereIn('id', $validated['ids'])
                 ->pluck('sales_order_head_id')

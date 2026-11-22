@@ -8,6 +8,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\PurchasePrice;
 use App\Support\DocumentNumberGenerator;
+use App\Support\TransactionEditLock;
 use App\Support\StockMutationSync;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,6 +106,8 @@ class PurchaseInvoiceController extends Controller
 
     public function edit(PurchaseInvoice $purchaseInvoice): View
     {
+        TransactionEditLock::ensureEditable($purchaseInvoice->status);
+
         return view('purchase-invoices.edit', array_merge(
             [
                 'purchaseInvoice' => $purchaseInvoice->load('details'),
@@ -116,10 +119,13 @@ class PurchaseInvoiceController extends Controller
 
     public function update(Request $request, PurchaseInvoice $purchaseInvoice): RedirectResponse
     {
-        $validated = $this->validatePurchaseInvoice($request, $purchaseInvoice);
-        $this->validatePriceAgainstItem($validated['details']);
+        DB::transaction(function () use ($request, $purchaseInvoice): void {
+            $purchaseInvoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($purchaseInvoice->getKey());
+            TransactionEditLock::ensureEditable($purchaseInvoice->status);
 
-        DB::transaction(function () use ($purchaseInvoice, $validated): void {
+            $validated = $this->validatePurchaseInvoice($request, $purchaseInvoice);
+            $this->validatePriceAgainstItem($validated['details']);
+
             $purchaseOrder = PurchaseOrder::find($validated['purchase_order_head_id']);
             $overdueDate = null;
             if ($purchaseOrder && $purchaseOrder->payment_term) {
@@ -194,6 +200,8 @@ class PurchaseInvoiceController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(PurchaseInvoice::query(), $validated['ids']);
+
             $purchaseOrderIds = PurchaseInvoice::query()
                 ->whereIn('id', $validated['ids'])
                 ->pluck('purchase_order_head_id')

@@ -17,6 +17,8 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
      */
     public function update(User $user, array $input): void
     {
+        abort_if($user->usesMobileWorkspace(), 403, 'Profil hanya dapat dilihat.');
+
         $input['username'] = strtolower(trim((string) ($input['username'] ?? '')));
 
         Validator::make($input, [

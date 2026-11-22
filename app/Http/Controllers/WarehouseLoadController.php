@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Support\BranchData;
 use App\Support\DocumentNumberGenerator;
 use App\Support\StockMutationSync;
+use App\Support\TransactionEditLock;
+use App\Models\Car;
 use App\Models\Warehouse;
 use App\Models\WarehouseLoad;
 use Illuminate\Http\RedirectResponse;
@@ -98,6 +100,7 @@ class WarehouseLoadController extends Controller
             $payload['doc_no'] = $this->generateDocNo();
             $payload['status'] = 'draft';
             $payload['created_by'] = Auth::id();
+            $payload['driver_user_id'] = $this->assignedDriver($payload['mobil_id'] ?? null);
 
             $warehouseLoad = WarehouseLoad::create($payload);
             $warehouseLoad->details()->createMany($normalizedDetails);
@@ -109,6 +112,8 @@ class WarehouseLoadController extends Controller
 
     public function edit(WarehouseLoad $load_barang_gudang): View
     {
+        TransactionEditLock::ensureEditable($load_barang_gudang->status);
+
         return view('warehouse-loads.edit', array_merge([
             'warehouseLoad' => $load_barang_gudang->load('details'),
         ], $this->formOptions()));
@@ -116,6 +121,8 @@ class WarehouseLoadController extends Controller
 
     public function update(Request $request, WarehouseLoad $load_barang_gudang): RedirectResponse
     {
+        TransactionEditLock::ensureEditable($load_barang_gudang->status);
+
         $validated = $request->validate([
             'delivery_head_id' => [
                 'required',
@@ -157,7 +164,14 @@ class WarehouseLoadController extends Controller
         }
 
         DB::transaction(function () use ($validated, $delivery, $load_barang_gudang, $normalizedDetails): void {
+            $load_barang_gudang = WarehouseLoad::query()->lockForUpdate()->findOrFail($load_barang_gudang->getKey());
+            TransactionEditLock::ensureEditable($load_barang_gudang->status);
+
             $payload = collect($validated)->except('details')->all();
+            if (array_key_exists('mobil_id', $payload)
+                && ((int) $payload['mobil_id'] !== (int) $load_barang_gudang->mobil_id || $load_barang_gudang->driver_user_id === null)) {
+                $payload['driver_user_id'] = $this->assignedDriver($payload['mobil_id']);
+            }
             if (Schema::hasColumn('load_barang_head', 'sales_order_head_id')) {
                 $payload['sales_order_head_id'] = $delivery->sales_order_head_id;
             }
@@ -201,6 +215,8 @@ class WarehouseLoadController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(WarehouseLoad::query(), $validated['ids']);
+
             $deliveryIds = WarehouseLoad::query()
                 ->whereIn('id', $validated['ids'])
                 ->pluck('delivery_head_id')
@@ -388,5 +404,22 @@ class WarehouseLoadController extends Controller
         }
 
         return $normalized;
+    }
+
+    private function assignedDriver(int|string|null $carId): ?int
+    {
+        if ($carId === null) {
+            return null;
+        }
+
+        $car = Car::query()->lockForUpdate()->find($carId);
+        if (! $car) {
+            throw ValidationException::withMessages(['mobil_id' => 'Mobil tidak tersedia di cabang ini.']);
+        }
+
+        $driver = $car->driver;
+
+        return $driver && (int) $driver->cabang_id === BranchData::id() && $driver->hasAppRole('driver')
+            ? $driver->id : null;
     }
 }

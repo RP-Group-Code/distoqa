@@ -28,6 +28,7 @@
         <x-input-error for="group_customer_id" class="mt-2" />
     </div>
 
+    @unless (request()->routeIs('mobile.*'))
     <div>
         <x-label for="salesman_id" value="PIC Salesman" />
         <select id="salesman_id" name="salesman_id" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
@@ -40,6 +41,7 @@
         </select>
         <x-input-error for="salesman_id" class="mt-2" />
     </div>
+    @endunless
 
     <div>
         <x-label for="owner_name" value="Nama Owner" />

@@ -7,6 +7,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchasePrice;
 use App\Models\Supplier;
 use App\Support\DocumentNumberGenerator;
+use App\Support\TransactionEditLock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -114,6 +115,8 @@ class PurchaseOrderController extends Controller
 
     public function edit(PurchaseOrder $purchaseOrder): View
     {
+        TransactionEditLock::ensureEditable($purchaseOrder->status);
+
         return view('purchase-orders.edit', array_merge(
             [
                 'purchaseOrder' => $purchaseOrder->load('details'),
@@ -125,9 +128,12 @@ class PurchaseOrderController extends Controller
 
     public function update(Request $request, PurchaseOrder $purchaseOrder): RedirectResponse
     {
-        $validated = $this->validatePurchaseOrder($request);
+        DB::transaction(function () use ($request, $purchaseOrder): void {
+            $purchaseOrder = PurchaseOrder::query()->lockForUpdate()->findOrFail($purchaseOrder->getKey());
+            TransactionEditLock::ensureEditable($purchaseOrder->status);
 
-        DB::transaction(function () use ($purchaseOrder, $validated): void {
+            $validated = $this->validatePurchaseOrder($request);
+
             $purchaseOrder->update([
                 'supplier_id' => $validated['supplier_id'],
                 'cabang_id' => $validated['cabang_id'] ?? null,
@@ -204,9 +210,13 @@ class PurchaseOrderController extends Controller
             'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
         ]);
 
-        PurchaseOrder::query()
-            ->whereIn('id', $validated['ids'])
-            ->update(['status' => $validated['status']]);
+        DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(PurchaseOrder::query(), $validated['ids']);
+
+            PurchaseOrder::query()
+                ->whereIn('id', $validated['ids'])
+                ->update(['status' => $validated['status']]);
+        });
 
         return redirect()
             ->route('purchase-orders.index')

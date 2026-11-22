@@ -1,18 +1,21 @@
-<x-app-layout title="Tambah Sales Order">
-    <div class="py-8">
+@php($mobile = request()->routeIs('mobile.*'))
+<x-app-layout :title="$mobile ? $docNo : 'Tambah Sales Order'">
+    <div class="{{ $mobile ? 'mobile-form-page' : 'py-8' }}">
         <div class="mx-auto w-full px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
-                <div class="mb-5 flex items-center justify-between">
-                    <div>
-                        <h1 class="text-xl font-semibold text-gray-900">Tambah Sales Order</h1>
-                        <p class="text-sm text-gray-500">Input transaksi sales order</p>
+                @unless ($mobile)
+                    <div class="mb-5 flex items-center justify-between">
+                        <div>
+                            <h1 class="text-xl font-semibold text-gray-900">Tambah Sales Order</h1>
+                            <p class="text-sm text-gray-500">Input transaksi sales order</p>
+                        </div>
+                        <a href="{{ route('sales-orders.index') }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">Kembali ke Sales Order</a>
                     </div>
-                    <a href="{{ route('sales-orders.index') }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">Kembali ke Sales Order</a>
-                </div>
+                @endunless
 
                 <x-validation-errors class="mb-4" />
 
-                <form method="POST" action="{{ route('sales-orders.store') }}">
+                <form method="POST" action="{{ route($mobile ? 'mobile.sales-orders.store' : 'sales-orders.store') }}">
                     @csrf
                     @include('sales-orders._form')
 

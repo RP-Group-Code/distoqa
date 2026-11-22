@@ -28,6 +28,19 @@
         <x-input-error for="jenis_mobil_id" class="mt-2" />
     </div>
 
+    <div>
+        <x-label for="driver_user_id" value="Driver" />
+        <select id="driver_user_id" name="driver_user_id" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+            <option value="">Belum ditugaskan</option>
+            @foreach ($drivers as $driver)
+                <option value="{{ $driver->id }}" @selected((string) old('driver_user_id', $car->driver_user_id ?? '') === (string) $driver->id)>
+                    {{ $driver->name }} ({{ $driver->username }})
+                </option>
+            @endforeach
+        </select>
+        <x-input-error for="driver_user_id" class="mt-2" />
+    </div>
+
     @if ($editing)
         <div class="md:col-span-2">
             <x-label for="status" value="Status" />

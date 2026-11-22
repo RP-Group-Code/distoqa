@@ -10,6 +10,7 @@ use App\Models\SalesInvoice;
 use App\Models\SalesPrice;
 use App\Models\WarehouseLoad;
 use App\Support\DocumentNumberGenerator;
+use App\Support\TransactionEditLock;
 use App\Support\StockMutationSync;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -95,6 +96,8 @@ class SalesInvoiceController extends Controller
 
     public function edit(SalesInvoice $salesInvoice): View
     {
+        TransactionEditLock::ensureEditable($salesInvoice->payment_status);
+
         return view('sales-invoices.edit', array_merge(
             [
                 'salesInvoice' => $salesInvoice->load('details'),
@@ -106,9 +109,12 @@ class SalesInvoiceController extends Controller
 
     public function update(Request $request, SalesInvoice $salesInvoice): RedirectResponse
     {
-        $validated = $this->validateSalesInvoice($request);
+        DB::transaction(function () use ($request, $salesInvoice): void {
+            $salesInvoice = SalesInvoice::query()->lockForUpdate()->findOrFail($salesInvoice->getKey());
+            TransactionEditLock::ensureEditable($salesInvoice->payment_status);
 
-        DB::transaction(function () use ($salesInvoice, $validated): void {
+            $validated = $this->validateSalesInvoice($request);
+
             $salesInvoice->update([
                 'customer_id' => $validated['customer_id'],
                 'load_barang_head_id' => $validated['load_barang_head_id'],
@@ -171,6 +177,8 @@ class SalesInvoiceController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(SalesInvoice::query(), $validated['ids'], 'payment_status');
+
             $warehouseLoadIds = SalesInvoice::query()
                 ->whereIn('id', $validated['ids'])
                 ->pluck('load_barang_head_id')

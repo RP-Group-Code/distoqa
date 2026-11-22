@@ -32,11 +32,16 @@ class CustomerController extends Controller
     {
         $validated = $this->validateCustomer($request);
         $validated['status'] = 'inactive';
+        $mobile = $request->routeIs('mobile.*');
+        if ($mobile) {
+            $validated['salesman_id'] = $request->user()->salesman?->id;
+        }
         $this->storeUploadedPhotos($request, $validated);
 
         Customer::create($validated);
 
-        return redirect()->route('customers.index')->with('success', 'Customer berhasil ditambahkan.');
+        return redirect()->to($mobile ? route('mobile.listing', 'customers') : route('customers.index'))
+            ->with('success', 'Customer berhasil ditambahkan.');
     }
 
     public function edit(Customer $customer): View
@@ -74,7 +79,7 @@ class CustomerController extends Controller
     {
         return $request->validate([
             'group_customer_id' => ['required', 'exists:group_customer,id'],
-            'salesman_id' => ['nullable', 'exists:salesman,id'],
+            'salesman_id' => $request->routeIs('mobile.*') ? ['exclude'] : ['nullable', 'exists:salesman,id'],
             'kode' => ['required', 'string', 'max:100', Rule::unique('customer', 'kode')->ignore($customer?->id)],
             'nama' => ['required', 'string', 'max:255'],
             'owner_name' => ['nullable', 'string', 'max:255'],
@@ -85,7 +90,7 @@ class CustomerController extends Controller
             'email' => ['nullable', 'email', 'max:255'],
             'foto_ktp' => ['nullable', 'image', 'max:2048'],
             'foto_tempat' => ['nullable', 'image', 'max:4096'],
-            'status' => ['required', Rule::in(['active', 'inactive'])],
+            'status' => $request->routeIs('mobile.*') ? ['exclude'] : ['required', Rule::in(['active', 'inactive'])],
         ]);
     }
 

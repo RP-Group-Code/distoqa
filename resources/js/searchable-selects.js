@@ -78,6 +78,9 @@ function syncWithForm(select, control) {
 
 export function initTomSelectIn(root = document) {
     for (const select of selectsIn(root)) {
+        // SweetAlert2 renders a hidden select even for alerts that have no input.
+        if (select.closest('.swal2-container')) continue;
+
         const legacy = select.classList.contains('js-tom-select');
         if (select.tomselect || (!ready && !legacy) || select.dataset.search === 'false') continue;
 

@@ -1,7 +1,4 @@
 <x-app-layout title="Data Penjualan">
-    @php
-        $canEditPosted = auth()->user()?->isAdmin() ?? false;
-    @endphp
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -38,6 +35,7 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
                             @forelse ($penjualans as $penjualan)
+                                @php($editLocked = \App\Support\TransactionEditLock::isLocked($penjualan->status))
                                 <tr>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $penjualan->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $penjualan->customer?->nama ?: '-' }}</td>
@@ -50,7 +48,11 @@
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $penjualan->grand_total, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            @if ($penjualan->status !== 'post' || $canEditPosted)
+                                            @include('transactions._print-button', ['type' => 'penjualans', 'transaction' => $penjualan])
+
+                                            @if ($editLocked)
+                                                <button type="button" disabled class="inline-flex items-center rounded-md border border-gray-200 bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-500">Edit</button>
+                                            @else
                                                 <a href="{{ route('penjualans.edit', $penjualan) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
                                             @endif
 

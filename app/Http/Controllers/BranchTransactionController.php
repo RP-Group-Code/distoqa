@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Support\BranchData;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -23,8 +24,12 @@ class BranchTransactionController extends Controller
         'penjualan_head' => ['penjualan_detail', 'penjualan_head_id'],
     ];
 
-    public function dashboard(Request $request): View
+    public function dashboard(Request $request): View|RedirectResponse
     {
+        if ($request->user()->usesMobileWorkspace()) {
+            return redirect()->route('mobile.dashboard');
+        }
+
         if (BranchData::id() === null) {
             return view('dashboard', ['total' => 0, 'activity' => collect(), 'types' => [], 'documents' => collect()]);
         }
@@ -40,7 +45,7 @@ class BranchTransactionController extends Controller
 
     public function index(Request $request): View
     {
-        abort_if(BranchData::id() === null, 403);
+        abort_if(BranchData::id() === null || $request->user()->usesMobileWorkspace(), 403);
         $types = $this->types($request->user());
         $selectedType = $request->validate(['jenis' => ['nullable', Rule::in(array_keys($types))]])['jenis'] ?? null;
         $activity = $this->activityQuery($types)
@@ -53,7 +58,7 @@ class BranchTransactionController extends Controller
 
     public function show(Request $request, int $transaction): View
     {
-        abort_if(BranchData::id() === null, 403);
+        abort_if(BranchData::id() === null || $request->user()->usesMobileWorkspace(), 403);
         $types = $this->types($request->user());
         $entry = $this->activityQuery($types)->where('transaksi_cabang.id', $transaction)->first();
         abort_unless($entry, 404);

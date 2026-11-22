@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Cabang;
+use App\Models\Car;
+use App\Models\Delivery;
+use App\Models\Pembelian;
+use App\Models\Penjualan;
+use App\Models\PurchaseInvoice;
+use App\Models\PurchaseOrder;
+use App\Models\SalesInvoice;
+use App\Models\SalesOrder;
+use App\Models\Supplier;
+use App\Models\WarehouseLoad;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class TransactionPrintController extends Controller
+{
+    public function __invoke(Request $request, string $type, string $id): View
+    {
+        [$model, $title, $partyRelation] = match ($type) {
+            'sales-orders' => [SalesOrder::class, 'Sales Order', 'customer'],
+            'sales-invoices' => [SalesInvoice::class, 'Sales Invoice', 'customer'],
+            'penjualans' => [Penjualan::class, 'Nota Penjualan', 'customer'],
+            'purchase-orders' => [PurchaseOrder::class, 'Purchase Order', 'supplier'],
+            'purchase-invoices' => [PurchaseInvoice::class, 'Invoice Pembelian', 'purchaseOrder.supplier'],
+            'pembelians' => [Pembelian::class, 'Nota Pembelian', 'supplier'],
+            'deliveries' => [Delivery::class, 'Delivery Order', 'salesOrder.customer'],
+            'warehouse-loads' => [WarehouseLoad::class, 'Load Barang Gudang', 'delivery.salesOrder.customer'],
+            default => abort(404),
+        };
+
+        $isOperational = in_array($type, ['deliveries', 'warehouse-loads'], true);
+        $transaction = $model::query()->with([
+            'details' => fn ($details) => $details->orderBy('id'),
+            'details.item.satuan1',
+            $partyRelation,
+        ])->findOrFail($id);
+
+        $branch = Cabang::find($transaction->cabang_id);
+        $isSale = $isOperational || $partyRelation === 'customer';
+        $purchaseOrder = match ($type) {
+            'purchase-orders' => $transaction,
+            'purchase-invoices', 'pembelians' => $transaction->purchaseOrder,
+            default => null,
+        };
+        $party = match ($partyRelation) {
+            'customer' => $transaction->customer,
+            'supplier' => $transaction->supplier,
+            'salesOrder.customer' => $transaction->salesOrder?->customer,
+            'delivery.salesOrder.customer' => $transaction->delivery?->salesOrder?->customer,
+            default => $purchaseOrder?->supplier ?? Supplier::find($transaction->supplier_id),
+        };
+
+        $references = match ($type) {
+            'deliveries' => ['Sales Order' => $transaction->salesOrder?->doc_no],
+            'warehouse-loads' => [
+                'Delivery Order' => $transaction->delivery?->doc_no,
+                'Gudang' => $transaction->warehouse?->nama,
+                'Kendaraan' => $transaction->mobil_id ? Car::find($transaction->mobil_id)?->plat_nomor : null,
+            ],
+            default => [],
+        };
+
+        $lines = $transaction->details->map(function ($detail) use ($isOperational) {
+            $quantity = (float) $detail->qty;
+            $line = [
+                'code' => $detail->item?->Kdbrg,
+                'name' => $detail->item?->nama ?? 'Barang #'.$detail->barang_id,
+                'quantity' => $quantity,
+                'unit' => $detail->item?->satuan1?->nama,
+            ];
+
+            if ($isOperational) {
+                return $line;
+            }
+
+            $dpp = (float) $detail->dpp;
+            $discount = $dpp * (float) $detail->disc / 100;
+            $subtotal = max(0, $dpp - $discount);
+
+            return $line + [
+                'price' => $quantity > 0 ? $dpp / $quantity : 0,
+                'dpp' => $dpp,
+                'discount_rate' => (float) $detail->disc,
+                'discount' => $discount,
+                'subtotal' => $subtotal,
+                'tax' => $subtotal * (float) $detail->ppn / 100,
+                'total' => (float) $detail->total,
+            ];
+        });
+
+        $printer = $request->user();
+        $isAdmin = $printer->isAdmin();
+
+        return view('transactions.print', [
+            'title' => $title,
+            'transaction' => $transaction,
+            'branch' => $branch,
+            'partyLabel' => $isSale ? 'Customer' : 'Supplier',
+            'party' => $party,
+            'references' => $references,
+            'showAmounts' => ! $isOperational,
+            'signatures' => match ($type) {
+                'deliveries' => ['Pengirim', 'Penanggung Jawab', 'Penerima'],
+                'warehouse-loads' => ['Petugas Gudang', 'Penanggung Jawab', 'Pengemudi'],
+                default => ['Pembeli', 'Penanggung Jawab', 'Penjual'],
+            },
+            'status' => $transaction->payment_status ?? $transaction->status,
+            'paymentTerm' => $purchaseOrder?->payment_term,
+            'dueDate' => $transaction->overdue_date ?? $transaction->due_date,
+            'currency' => $purchaseOrder?->currency ?: 'IDR',
+            'lines' => $lines,
+            'printerLabel' => $isAdmin ? 'Dicetak oleh' : 'NIP Pencetak',
+            'printerIdentity' => $isAdmin ? $printer->name : $printer->employee?->nip,
+        ]);
+    }
+}

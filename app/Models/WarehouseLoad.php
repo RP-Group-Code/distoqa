@@ -21,6 +21,7 @@ class WarehouseLoad extends Model
         'sales_order_head_id',
         'gudang_id',
         'mobil_id',
+        'driver_user_id',
         'doc_no',
         'status',
         'created_by',
@@ -34,6 +35,11 @@ class WarehouseLoad extends Model
     public function warehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class, 'gudang_id');
+    }
+
+    public function car(): BelongsTo
+    {
+        return $this->belongsTo(Car::class, 'mobil_id')->withTrashed();
     }
 
     public function creator(): BelongsTo

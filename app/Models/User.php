@@ -34,6 +34,7 @@ class User extends Authenticatable
         'Warehouse',
         'Admin',
         'Salesman',
+        'Driver',
         'User',
     ];
 
@@ -108,6 +109,11 @@ class User extends Authenticatable
     public function isPowerAdmin(): bool
     {
         return in_array($this->appRoleName(), ['power admin', 'power_admin'], true);
+    }
+
+    public function usesMobileWorkspace(): bool
+    {
+        return $this->hasAppRole(['salesman', 'driver']);
     }
 
     public function isAdmin(): bool

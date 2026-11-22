@@ -19,6 +19,10 @@ class EnsureTwoFactorEnabled
             return $next($request);
         }
 
+        if ($request->routeIs('profile.show') && $user->usesMobileWorkspace()) {
+            return redirect()->route('mobile.profile');
+        }
+
         if ($request->is('livewire/*')) {
             return $next($request);
         }

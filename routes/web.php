@@ -15,6 +15,7 @@ use App\Http\Controllers\HumanCapitalUserController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemGroupController;
 use App\Http\Controllers\ItemTypeController;
+use App\Http\Controllers\MobileWorkspaceController;
 use App\Http\Controllers\JobPositionController;
 use App\Http\Controllers\OtpGateController;
 use App\Http\Controllers\OrganizationChartController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\SalesmanController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\SupplierController;
+use App\Http\Controllers\TransactionPrintController;
 use App\Http\Controllers\TwoFactorSetupController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\WarehouseController;
@@ -65,6 +67,21 @@ Route::middleware([
         });
 
         Route::get('/dashboard', [BranchTransactionController::class, 'dashboard'])->name('dashboard');
+
+        Route::prefix('mobile')->name('mobile.')->middleware('can:use-mobile-workspace')->group(function () {
+            Route::get('/', [MobileWorkspaceController::class, 'dashboard'])->name('dashboard');
+            Route::get('profil', [MobileWorkspaceController::class, 'profile'])->name('profile');
+            Route::get('data/{section}', [MobileWorkspaceController::class, 'listing'])
+                ->whereIn('section', ['orders', 'customers', 'items', 'loads', 'cars', 'good-stock', 'bad-stock', 'return-stock'])
+                ->name('listing');
+
+            Route::middleware('role.access:salesman')->group(function () {
+                Route::resource('sales-order', SalesOrderController::class)->only('create', 'store', 'edit', 'update', 'destroy')
+                    ->parameters(['sales-order' => 'salesOrder'])->names('sales-orders');
+                Route::resource('customer', CustomerController::class)->only('create', 'store')->names('customers');
+            });
+        });
+
         Route::get('transaksi-cabang', [BranchTransactionController::class, 'index'])->name('branch-transactions.index');
         Route::get('transaksi-cabang/{transaction}', [BranchTransactionController::class, 'show'])->whereNumber('transaction')->name('branch-transactions.show');
 
@@ -164,6 +181,12 @@ Route::middleware([
             ->parameters(['stok-kartu' => 'stockMovement'])
             ->names('stock-movements');
 
+        Route::get('cetak-operasional/{type}/{id}', TransactionPrintController::class)
+            ->middleware('role.access:operations,warehouse')
+            ->whereIn('type', ['deliveries', 'warehouse-loads'])
+            ->whereNumber('id')
+            ->name('operations.transactions.print');
+
         Route::post('load-barang-gudang/bulk-status', [WarehouseLoadController::class, 'bulkUpdateStatus'])
             ->middleware('role.access:operations,warehouse')
             ->name('warehouse-loads.bulk-status');
@@ -201,6 +224,12 @@ Route::middleware([
             ->except(['show'])
             ->parameters(['satuan-barang' => 'satuan_barang'])
             ->names('units');
+
+        Route::get('cetak-transaksi/{type}/{id}', TransactionPrintController::class)
+            ->middleware('role.access:finance')
+            ->whereIn('type', ['sales-orders', 'sales-invoices', 'penjualans', 'purchase-orders', 'purchase-invoices', 'pembelians'])
+            ->whereNumber('id')
+            ->name('transactions.print');
 
         Route::resource('purchase-order', PurchaseOrderController::class)
             ->middleware('role.access:finance')

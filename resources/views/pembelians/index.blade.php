@@ -30,6 +30,7 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Diskon</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total PPN</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Total Harga</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
@@ -46,10 +47,13 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $pembelian->total_disc, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $pembelian->total_ppn, 2, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $pembelian->grand_total, 2, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-sm">
+                                        @include('transactions._print-button', ['type' => 'pembelians', 'transaction' => $pembelian])
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="11" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data pembelian.</td>
+                                    <td colspan="12" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data pembelian.</td>
                                 </tr>
                             @endforelse
                         </tbody>

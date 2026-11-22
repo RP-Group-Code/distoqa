@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -25,5 +27,18 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\UseBranchContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+            if ($response->getStatusCode() < 400 || $request->expectsJson() || $request->is('api/*')
+                || ! str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {
+                return $response;
+            }
+
+            $response->setContent(view('errors.page', [
+                'status' => $response->getStatusCode(),
+                'exception' => $exception,
+            ])->render());
+            $response->headers->set('Cache-Control', 'no-store, private');
+
+            return $response;
+        });
     })->create();

@@ -1,7 +1,4 @@
 <x-app-layout title="Load Barang Gudang">
-    @php
-        $canEditPosted = auth()->user()?->isAdmin() ?? false;
-    @endphp
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -54,9 +51,10 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100 bg-white">
                             @forelse ($warehouseLoads as $warehouseLoad)
+                                @php($editLocked = \App\Support\TransactionEditLock::isLocked($warehouseLoad->status))
                                 <tr>
                                     <td class="px-4 py-3">
-                                        <input type="checkbox" name="ids[]" value="{{ $warehouseLoad->id }}" form="warehouse-load-bulk-status-form" data-row-check class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
+                                        <input type="checkbox" name="ids[]" value="{{ $warehouseLoad->id }}" form="warehouse-load-bulk-status-form" @disabled($editLocked) @unless($editLocked) data-row-check @endunless class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
                                     </td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $warehouseLoad->doc_no }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->delivery_doc_no ?: '-' }}</td>
@@ -66,7 +64,11 @@
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->created_by_name ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
-                                            @if ($warehouseLoad->status !== 'post' || $canEditPosted)
+                                            @include('transactions._print-button', ['printRoute' => 'operations.transactions.print', 'type' => 'warehouse-loads', 'transaction' => $warehouseLoad])
+
+                                            @if ($editLocked)
+                                                <button type="button" disabled class="inline-flex items-center rounded-md border border-gray-200 bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-500">Edit</button>
+                                            @else
                                                 <a href="{{ route('warehouse-loads.edit', $warehouseLoad->id) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
                                             @endif
                                             <form method="POST" action="{{ route('warehouse-loads.destroy', $warehouseLoad->id) }}">

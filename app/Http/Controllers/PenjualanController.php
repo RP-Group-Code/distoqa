@@ -9,6 +9,7 @@ use App\Models\Penjualan;
 use App\Models\SalesInvoice;
 use App\Models\SalesPrice;
 use App\Support\DocumentNumberGenerator;
+use App\Support\TransactionEditLock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -92,6 +93,8 @@ class PenjualanController extends Controller
 
     public function edit(Penjualan $penjualan): View
     {
+        TransactionEditLock::ensureEditable($penjualan->status);
+
         return view('penjualans.edit', array_merge(
             [
                 'penjualan' => $penjualan->load('details'),
@@ -103,9 +106,12 @@ class PenjualanController extends Controller
 
     public function update(Request $request, Penjualan $penjualan): RedirectResponse
     {
-        $validated = $this->validatePenjualan($request);
+        DB::transaction(function () use ($request, $penjualan): void {
+            $penjualan = Penjualan::query()->lockForUpdate()->findOrFail($penjualan->getKey());
+            TransactionEditLock::ensureEditable($penjualan->status);
 
-        DB::transaction(function () use ($penjualan, $validated): void {
+            $validated = $this->validatePenjualan($request);
+
             $penjualan->update([
                 'customer_id' => $validated['customer_id'],
                 'sales_invoice_head_id' => $validated['sales_invoice_head_id'],

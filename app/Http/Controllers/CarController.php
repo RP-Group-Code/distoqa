@@ -4,10 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Car;
 use App\Models\CarType;
+use App\Models\User;
+use App\Support\BranchData;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Spatie\Permission\Models\Role;
 
 class CarController extends Controller
 {
@@ -25,6 +29,7 @@ class CarController extends Controller
     {
         return view('cars.create', [
             'carTypes' => CarType::query()->orderBy('nama')->get(['id', 'kode', 'nama']),
+            'drivers' => $this->drivers(),
         ]);
     }
 
@@ -35,6 +40,7 @@ class CarController extends Controller
             'plat_nomor' => ['required', 'string', 'max:100', Rule::unique('mobil', 'plat_nomor')],
             'nama' => ['nullable', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
+            'driver_user_id' => $this->driverRule(),
         ]);
 
         $validated['status'] = 'active';
@@ -49,6 +55,7 @@ class CarController extends Controller
         return view('cars.edit', [
             'car' => $car,
             'carTypes' => CarType::query()->orderBy('nama')->get(['id', 'kode', 'nama']),
+            'drivers' => $this->drivers(),
         ]);
     }
 
@@ -59,6 +66,7 @@ class CarController extends Controller
             'plat_nomor' => ['required', 'string', 'max:100', Rule::unique('mobil', 'plat_nomor')->ignore($car->id)],
             'nama' => ['nullable', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
+            'driver_user_id' => $this->driverRule(),
         ]);
 
         $car->update($validated);
@@ -86,5 +94,23 @@ class CarController extends Controller
         ]);
 
         return redirect()->route('cars.index')->with('success', 'Status mobil berhasil diubah.');
+    }
+
+    private function drivers(): Collection
+    {
+        return User::query()->where('cabang_id', BranchData::id())
+            ->where('role_id', $this->driverRoleId())
+            ->orderBy('name')->get(['id', 'name', 'username']);
+    }
+
+    private function driverRule(): array
+    {
+        return ['nullable', 'integer', Rule::exists('users', 'id')
+            ->where('cabang_id', BranchData::id())->where('role_id', $this->driverRoleId())];
+    }
+
+    private function driverRoleId(): int
+    {
+        return (int) Role::query()->where('name', 'Driver')->where('guard_name', 'web')->value('id');
     }
 }

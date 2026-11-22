@@ -6,18 +6,26 @@ use App\Models\Customer;
 use App\Models\Item;
 use App\Models\SalesPrice;
 use App\Models\SalesOrder;
+use App\Models\Stock;
+use App\Models\Warehouse;
 use App\Support\DocumentNumberGenerator;
+use App\Support\MobileWorkspace;
 use App\Support\StockMutationSync;
+use App\Support\TransactionEditLock;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class SalesOrderController extends Controller
 {
+    private const UNAVAILABLE_WAREHOUSE = 'Gudang penjualan GDG-M01 belum tersedia untuk cabang ini.';
+
     public function index(): View
     {
         $detailTotals = DB::table('sales_order_detail')
@@ -53,7 +61,7 @@ class SalesOrderController extends Controller
     {
         return view('sales-orders.create', array_merge(
             ['docNo' => $this->generateDocNo()],
-            $this->formOptions([], null)
+            $this->formOptions()
         ));
     }
 
@@ -65,7 +73,6 @@ class SalesOrderController extends Controller
             $salesOrder = SalesOrder::create([
                 'customer_id' => $validated['customer_id'],
                 'salesman_id' => $validated['salesman_id'] ?? null,
-                'cabang_id' => $validated['cabang_id'] ?? null,
                 'doc_no' => $this->generateDocNo(),
                 'status' => 'draft',
                 'created_by' => Auth::id(),
@@ -86,30 +93,39 @@ class SalesOrderController extends Controller
         });
 
         return redirect()
-            ->route('sales-orders.index')
+            ->to($this->orderListUrl($request))
             ->with('success', 'Sales Order berhasil ditambahkan.');
     }
 
     public function edit(SalesOrder $salesOrder): View
     {
+        if (request()->routeIs('mobile.*')) {
+            MobileWorkspace::salesOrders(request()->user())->findOrFail($salesOrder->getKey());
+        }
+
+        TransactionEditLock::ensureEditable($salesOrder->status);
+
         return view('sales-orders.edit', array_merge(
             [
                 'salesOrder' => $salesOrder->load('details'),
                 'docNo' => $salesOrder->doc_no,
             ],
-            $this->formOptions($salesOrder->details->pluck('qty', 'barang_id')->all(), $salesOrder)
+            $this->formOptions($salesOrder)
         ));
     }
 
     public function update(Request $request, SalesOrder $salesOrder): RedirectResponse
     {
-        $validated = $this->validateSalesOrder($request, $salesOrder);
+        DB::transaction(function () use ($request, $salesOrder): void {
+            $orders = $request->routeIs('mobile.*') ? MobileWorkspace::salesOrders($request->user()) : SalesOrder::query();
+            $salesOrder = $orders->lockForUpdate()->findOrFail($salesOrder->getKey());
+            TransactionEditLock::ensureEditable($salesOrder->status);
 
-        DB::transaction(function () use ($salesOrder, $validated): void {
+            $validated = $this->validateSalesOrder($request, $salesOrder);
+
             $salesOrder->update([
                 'customer_id' => $validated['customer_id'],
                 'salesman_id' => $validated['salesman_id'] ?? null,
-                'cabang_id' => $validated['cabang_id'] ?? null,
                 'status' => $validated['status'],
             ]);
 
@@ -130,26 +146,33 @@ class SalesOrderController extends Controller
         });
 
         return redirect()
-            ->route('sales-orders.index')
+            ->to($this->orderListUrl($request))
             ->with('success', 'Sales Order berhasil diubah.');
     }
 
-    public function destroy(SalesOrder $salesOrder): RedirectResponse
+    public function destroy(Request $request, SalesOrder $salesOrder): RedirectResponse
     {
         try {
-            DB::transaction(function () use ($salesOrder): void {
+            DB::transaction(function () use ($request, $salesOrder): void {
+                if ($request->routeIs('mobile.*')) {
+                    $salesOrder = MobileWorkspace::salesOrders($request->user())->lockForUpdate()->findOrFail($salesOrder->getKey());
+                    TransactionEditLock::ensureEditable($salesOrder->status);
+                }
+
                 StockMutationSync::clearTransaction('sales_order', (int) $salesOrder->id);
                 $salesOrder->delete();
             });
 
             return redirect()
-                ->route('sales-orders.index')
+                ->to($this->orderListUrl($request))
                 ->with('success', 'Sales Order berhasil dihapus.');
+        } catch (HttpExceptionInterface|ModelNotFoundException $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 
             return redirect()
-                ->route('sales-orders.index')
+                ->to($this->orderListUrl($request))
                 ->with('error', 'Sales Order tidak bisa dihapus karena masih dipakai data lain.');
         }
     }
@@ -163,6 +186,8 @@ class SalesOrderController extends Controller
         ]);
 
         DB::transaction(function () use ($validated): void {
+            TransactionEditLock::ensureBulkEditable(SalesOrder::query(), $validated['ids']);
+
             SalesOrder::query()
                 ->whereIn('id', $validated['ids'])
                 ->update(['status' => $validated['status']]);
@@ -181,13 +206,13 @@ class SalesOrderController extends Controller
 
     protected function validateSalesOrder(Request $request, ?SalesOrder $salesOrder = null): array
     {
-        $validated = $request->validate([
-            'customer_id' => ['required', 'exists:customer,id'],
-            'salesman_id' => ['nullable', 'exists:salesman,id'],
-            'cabang_id' => ['nullable', 'exists:cabang,id'],
-            'status' => ['required', 'string', 'max:50'],
-            'details' => ['required', 'array', 'min:1'],
-            'details.*.barang_id' => ['required', 'exists:barang,id'],
+        $mobile = $request->routeIs('mobile.*');
+        $detailRules = $mobile ? [
+            'details.*.unit_level' => ['required', 'integer', 'between:0,4'],
+            'details.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'details.*.detail_id' => ['nullable', 'integer', 'distinct'],
+        ] : [
             'details.*.qty' => ['nullable', 'numeric', 'gt:0'],
             'details.*.qty_level1' => ['nullable', 'numeric', 'min:0'],
             'details.*.qty_level2' => ['nullable', 'numeric', 'min:0'],
@@ -196,67 +221,76 @@ class SalesOrderController extends Controller
             'details.*.dpp' => ['required', 'numeric', 'min:0'],
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
+        ];
+
+        $validated = $request->validate([
+            'customer_id' => ['required', 'exists:customer,id'],
+            'salesman_id' => $mobile ? ['exclude'] : ['nullable', 'exists:salesman,id'],
+            'status' => $mobile ? ['exclude'] : ['required', 'string', 'max:50'],
+            'details' => ['required', 'array', 'min:1'],
+            'details.*.barang_id' => ['required', 'exists:barang,id'],
+            ...$detailRules,
         ]);
 
-        $validated['details'] = $this->normalizeDetailQuantities($validated['details']);
+        if ($mobile) {
+            $validated['salesman_id'] = $request->user()->salesman?->id;
+            $validated['status'] = $salesOrder?->status ?? 'draft';
+        }
+
+        $quantityField = $mobile ? 'quantity' : 'qty';
+        $validated['details'] = $mobile
+            ? $this->normalizeMobileDetails($validated['details'], $salesOrder)
+            : $this->normalizeDetailQuantities($validated['details']);
 
         $requestedQty = [];
         foreach ($validated['details'] as $index => $detail) {
             $qty = (float) ($detail['qty'] ?? 0);
             if ($qty <= 0) {
                 throw ValidationException::withMessages([
-                    "details.$index.qty" => 'Qty barang harus lebih besar dari 0.',
+                    "details.$index.$quantityField" => 'Qty barang harus lebih besar dari 0.',
                 ]);
             }
             $barangId = (int) $detail['barang_id'];
             $requestedQty[$barangId] = ($requestedQty[$barangId] ?? 0) + $qty;
         }
 
-        $warehouse = \App\Models\Warehouse::where('kode', 'GDG-M01')->first();
-        if ($warehouse) {
-            $barangIds = array_keys($requestedQty);
-            $stocks = \App\Models\Stock::where('gudang_id', $warehouse->id)
-                ->whereIn('barang_id', $barangIds)
-                ->pluck('qty_available', 'barang_id');
+        $availableStock = $this->availableSalesStock(array_keys($requestedQty), $salesOrder);
+        if ($availableStock === null) {
+            throw ValidationException::withMessages(['stock' => self::UNAVAILABLE_WAREHOUSE]);
+        }
 
-            $previouslyReserved = [];
-            if ($salesOrder && $salesOrder->status !== 'cancelled') {
-                $loadedQuantities = \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
-                foreach ($salesOrder->details as $detail) {
-                    $barangId = (int) $detail->barang_id;
-                    $loaded = (float) $loadedQuantities->get($barangId, 0);
-                    $reserveQty = max(0, (float) $detail->qty - $loaded);
-                    $previouslyReserved[$barangId] = ($previouslyReserved[$barangId] ?? 0) + $reserveQty;
-                }
-            }
+        foreach ($validated['details'] as $index => $detail) {
+            $barangId = (int) $detail['barang_id'];
+            $requested = round($requestedQty[$barangId], 2);
+            $available = round($availableStock[$barangId] ?? 0, 2);
 
-            foreach ($validated['details'] as $index => $detail) {
-                $barangId = (int) $detail['barang_id'];
-                $requested = $requestedQty[$barangId];
-                
-                $available = (float) ($stocks[$barangId] ?? 0);
-                $reserved = (float) ($previouslyReserved[$barangId] ?? 0);
-                $effectiveAvailable = $available + $reserved;
-
-                if ($requested > $effectiveAvailable) {
-                    $itemName = Item::find($barangId)->nama ?? 'Barang';
-                    throw ValidationException::withMessages([
-                        "details.$index.qty" => "Stok tidak mencukupi untuk {$itemName}. Tersedia: {$effectiveAvailable}, Diminta: {$requested}.",
-                    ]);
-                }
+            if ($requested > $available) {
+                $itemName = Item::find($barangId)->nama ?? 'Barang';
+                $shortage = round($requested - $available, 2);
+                $unit = $mobile ? 'satuan dasar' : 'PCS';
+                throw ValidationException::withMessages([
+                    "details.$index.$quantityField" => "Stok {$itemName} tidak mencukupi. Tersedia {$available} {$unit}, diminta {$requested} {$unit}, kurang {$shortage} {$unit}.",
+                ]);
             }
         }
 
         $validated['details'] = $this->applySalesPriceAmounts(
             (int) $validated['customer_id'],
-            $validated['details']
+            $validated['details'],
+            $mobile
         );
 
         return $validated;
     }
 
-    protected function formOptions(array $selectedQuantities = [], ?SalesOrder $salesOrder = null): array
+    private function orderListUrl(Request $request): string
     {
+        return $request->routeIs('mobile.*') ? route('mobile.listing', 'orders') : route('sales-orders.index');
+    }
+
+    protected function formOptions(?SalesOrder $salesOrder = null): array
+    {
+        $mobile = request()->routeIs('mobile.*');
         $items = Item::query()
             ->with(['satuan1:id,kode,nama', 'satuanDua:id,kode,nama', 'satuanTiga:id,kode,nama', 'satuanEmpat:id,kode,nama'])
             ->orderBy('nama')
@@ -274,36 +308,28 @@ class SalesOrderController extends Controller
                 'isi4',
             ]);
 
-        $itemBreakdowns = [];
+        $detailQtyBreakdowns = [];
+        $mobileItemUnits = [];
         $itemStockLabels = [];
         $itemAvailableStocks = [];
+        $availableStock = $this->availableSalesStock($items->modelKeys(), $salesOrder);
 
-        $warehouse = \App\Models\Warehouse::where('kode', 'GDG-M01')->first();
-        $stocks = [];
-        if ($warehouse) {
-            $stocks = \App\Models\Stock::where('gudang_id', $warehouse->id)
-                ->pluck('qty_available', 'barang_id')
-                ->all();
-        }
-
-        $previouslyReserved = [];
-        if ($salesOrder && $salesOrder->status !== 'cancelled') {
-            $loadedQuantities = \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
+        if ($salesOrder && ! $mobile) {
+            $itemsById = $items->keyBy('id');
             foreach ($salesOrder->details as $detail) {
-                $barangId = (int) $detail->barang_id;
-                $loaded = (float) $loadedQuantities->get($barangId, 0);
-                $reserveQty = max(0, (float) $detail->qty - $loaded);
-                $previouslyReserved[$barangId] = ($previouslyReserved[$barangId] ?? 0) + $reserveQty;
+                $item = $itemsById->get($detail->barang_id);
+                if ($item) {
+                    $detailQtyBreakdowns[$detail->id] = $this->decomposeQtyByLevels($item, (float) $detail->qty);
+                }
             }
         }
 
         foreach ($items as $item) {
-            $qty = (float) ($selectedQuantities[$item->id] ?? 0);
-            $itemBreakdowns[$item->id] = $this->decomposeQtyByLevels($item, $qty);
+            if ($mobile) {
+                $mobileItemUnits[$item->id] = $this->mobileUnits($item);
+            }
 
-            $available = (float) ($stocks[$item->id] ?? 0);
-            $reserved = (float) ($previouslyReserved[$item->id] ?? 0);
-            $effectiveAvailable = $available + $reserved;
+            $effectiveAvailable = $availableStock[$item->id] ?? 0;
 
             $availableBreakdown = $this->decomposeQtyByLevels($item, $effectiveAvailable);
             
@@ -336,16 +362,41 @@ class SalesOrderController extends Controller
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
             'salesmen' => \App\Models\Salesman::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
-            'cabangs' => \App\Models\Cabang::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
             'items' => $items,
-            'itemQtyBreakdowns' => $itemBreakdowns,
+            'detailQtyBreakdowns' => $detailQtyBreakdowns,
+            'mobileItemUnits' => $mobileItemUnits,
+            'mobileDetailRows' => $mobile ? $this->mobileDetailRows($salesOrder, $mobileItemUnits) : [],
             'itemStockLabels' => $itemStockLabels,
             'itemAvailableStocks' => $itemAvailableStocks,
+            'availableStock' => $availableStock,
+            'unavailableWarehouseMessage' => self::UNAVAILABLE_WAREHOUSE,
             'salesPrices' => SalesPrice::query()
                 ->orderByDesc('berlaku_mulai')
                 ->orderByDesc('id')
                 ->get(['id', 'barang_id', 'gorup_customer_id', 'harga', 'berlaku_mulai', 'berlaku_sampai']),
         ];
+    }
+
+    private function availableSalesStock(array $itemIds, ?SalesOrder $salesOrder): ?array
+    {
+        $warehouseId = Warehouse::where('kode', 'GDG-M01')->value('id');
+        if ($warehouseId === null) {
+            return null;
+        }
+
+        $available = Stock::where('gudang_id', $warehouseId)->whereIn('barang_id', $itemIds)
+            ->pluck('qty_available', 'barang_id')->map(fn ($qty) => (float) $qty)->all();
+
+        if ($salesOrder && $salesOrder->status !== 'cancelled') {
+            $loaded = StockMutationSync::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
+            foreach ($salesOrder->details as $detail) {
+                $itemId = $detail->barang_id;
+                $reserved = max(0, (float) $detail->qty - (float) $loaded->get($itemId, 0));
+                $available[$itemId] = ($available[$itemId] ?? 0) + $reserved;
+            }
+        }
+
+        return $available;
     }
 
     private function generateDocNo(): string
@@ -374,7 +425,7 @@ class SalesOrderController extends Controller
         return collect($details)->map(function (array $detail) use ($items): array {
             $barangId = (int) ($detail['barang_id'] ?? 0);
             $item = $items->get($barangId);
-            $qty = $this->composeQtyFromLevels($detail, $item);
+            $qty = round($this->composeQtyFromLevels($detail, $item), 2);
 
             return [
                 'barang_id' => $barangId,
@@ -382,6 +433,74 @@ class SalesOrderController extends Controller
                 'dpp' => (float) ($detail['dpp'] ?? 0),
                 'ppn' => (float) ($detail['ppn'] ?? 11),
                 'disc' => (float) ($detail['disc'] ?? 0),
+            ];
+        })->all();
+    }
+
+    private function mobileUnits(Item $item): array
+    {
+        $units = [];
+        foreach ([1 => $item->satuan1, 2 => $item->satuanDua, 3 => $item->satuanTiga, 4 => $item->satuanEmpat] as $level => $unit) {
+            $factor = (float) $item->{"isi$level"};
+            if ($level === 1 && $factor === 0.0) {
+                $factor = 1;
+            }
+            if ($unit && $factor > 0) {
+                $units[$level] = ['label' => $unit->nama ?: $unit->kode, 'factor' => $factor];
+            }
+        }
+
+        return $units ?: [0 => ['label' => 'Satuan dasar', 'factor' => 1]];
+    }
+
+    private function mobileDetailRows(?SalesOrder $order, array $itemUnits): array
+    {
+        return $order?->details->map(function ($detail) use ($itemUnits) {
+            $units = collect($itemUnits[$detail->barang_id] ?? [0 => ['factor' => 1]]);
+            $qty = (float) $detail->qty;
+            $level = $units->sortByDesc('factor')->keys()->first(function ($level) use ($units, $qty) {
+                $inUnit = $qty / $units[$level]['factor'];
+
+                return abs($inUnit - round($inUnit)) < 0.00000001;
+            }) ?? $units->sortBy('factor')->keys()->first();
+
+            return [
+                'barang_id' => $detail->barang_id,
+                'detail_id' => $detail->id,
+                'unit_level' => $level,
+                'quantity' => $qty / $units[$level]['factor'],
+                'disc' => $detail->disc,
+            ];
+        })->all() ?? [];
+    }
+
+    private function normalizeMobileDetails(array $details, ?SalesOrder $order): array
+    {
+        $items = Item::query()->with(['satuan1', 'satuanDua', 'satuanTiga', 'satuanEmpat'])
+            ->whereKey(array_column($details, 'barang_id'))->get()->keyBy('id');
+        $savedDetails = $order?->details->keyBy('id');
+
+        return collect($details)->map(function (array $detail, int $index) use ($items, $savedDetails) {
+            $item = $items->get($detail['barang_id']);
+            $units = $item ? $this->mobileUnits($item) : [];
+            $unit = $units[$detail['unit_level']] ?? null;
+            if (! $unit) {
+                throw ValidationException::withMessages(["details.$index.unit_level" => 'Pilih satuan yang tersedia untuk barang ini.']);
+            }
+
+            $saved = $savedDetails?->get($detail['detail_id'] ?? null);
+            if (filled($detail['detail_id'] ?? null) && ! $saved) {
+                throw ValidationException::withMessages(["details.$index.detail_id" => 'Detail Sales Order tidak tersedia.']);
+            }
+            $sameItem = $saved && (int) $saved->barang_id === (int) $item->id;
+            $discount = array_key_exists('disc', $detail) ? (float) $detail['disc'] : ($sameItem ? (float) $saved->disc : 0);
+
+            return [
+                'barang_id' => $item->id,
+                'qty' => round((float) $detail['quantity'] * $unit['factor'], 2),
+                'dpp' => 0,
+                'ppn' => $sameItem ? (float) $saved->ppn : (float) ($item->ppn ?? 11),
+                'disc' => $discount,
             ];
         })->all();
     }
@@ -434,6 +553,7 @@ class SalesOrderController extends Controller
             'qty_level3' => (float) ($item->isi3 ?? 0),
             'qty_level4' => (float) ($item->isi4 ?? 0),
         ];
+        arsort($factors, SORT_NUMERIC);
 
         foreach ($factors as $key => $factor) {
             if ($factor <= 0) {
@@ -459,11 +579,15 @@ class SalesOrderController extends Controller
      * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
      * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
      */
-    private function applySalesPriceAmounts(int $customerId, array $details): array
+    private function applySalesPriceAmounts(int $customerId, array $details, bool $requirePrice = false): array
     {
         $groupCustomerId = Customer::query()->whereKey($customerId)->value('group_customer_id');
 
         if (! $groupCustomerId) {
+            if ($requirePrice) {
+                throw ValidationException::withMessages(['customer_id' => 'Customer belum memiliki grup harga.']);
+            }
+
             return $details;
         }
 
@@ -491,9 +615,12 @@ class SalesOrderController extends Controller
             ->unique('barang_id')
             ->keyBy('barang_id');
 
-        return collect($details)->map(function (array $detail) use ($prices): array {
+        return collect($details)->map(function (array $detail, int $index) use ($prices, $requirePrice): array {
             $barangId = (int) ($detail['barang_id'] ?? 0);
             $price = $prices->get($barangId);
+            if ($requirePrice && ! $price) {
+                throw ValidationException::withMessages(["details.$index.dpp" => 'Harga jual barang belum tersedia untuk grup customer ini.']);
+            }
 
             $normalized = [
                 'barang_id' => $barangId,

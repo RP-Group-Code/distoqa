@@ -14,6 +14,7 @@ window.DataTable = DataTable;
 window.JSZip = JSZip;
 pdfMake.vfs = pdfFonts.vfs;
 window.pdfMake = pdfMake;
+window.Swal = Swal;
 
 window.showMissingPriceAlert = (groupLabel, itemLabels) => Swal.fire({
     icon: 'warning',
@@ -152,6 +153,9 @@ document.addEventListener(
         }
 
         event.preventDefault();
+        if (!form.dispatchEvent(new CustomEvent('crud:before-confirm', { cancelable: true }))) {
+            return;
+        }
 
         const confirmed = await showConfirmModal(action, form.dataset);
         if (!confirmed) {

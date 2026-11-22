@@ -162,6 +162,8 @@
     </tr>
 </template>
 
+<x-duplicate-item-warning />
+
 @push('scripts')
     <script>
         document.addEventListener('DOMContentLoaded', function () {

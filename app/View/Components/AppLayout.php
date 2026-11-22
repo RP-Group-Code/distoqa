@@ -12,6 +12,6 @@ class AppLayout extends Component
      */
     public function render(): View
     {
-        return view('layouts.app');
+        return view(request()->routeIs('mobile.*') ? 'layouts.mobile' : 'layouts.app');
     }
 }

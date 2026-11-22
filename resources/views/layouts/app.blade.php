@@ -97,59 +97,41 @@
         </div>
     </div>
 
-<<<<<<< HEAD
+    @if ($errors->any() || session('error') || session('success'))
         <script type="module">
             document.addEventListener('DOMContentLoaded', () => {
-                if (window.Swal) {
-                    const Toast = window.Swal.mixin({
-                        toast: true,
-                        position: 'top',
-                        showConfirmButton: false,
-                        timer: 5000,
-                        timerProgressBar: true,
-                        showCloseButton: true,
-                        didOpen: (toast) => {
-                            toast.addEventListener('mouseenter', window.Swal.stopTimer)
-                            toast.addEventListener('mouseleave', window.Swal.resumeTimer)
-                        }
-                    });
+                const swal = window.Swal;
+                if (!swal) return;
 
-                    @if (session('success'))
-                        Toast.fire({
-                            icon: 'success',
-                            title: {!! json_encode(session('success')) !!}
-                        });
-                    @endif
+                const errors = @js($errors->all());
+                const error = @js(session('error'));
+                const success = @js(session('success'));
+                const toast = swal.mixin({
+                    toast: true,
+                    position: 'top',
+                    showConfirmButton: false,
+                    timer: 5000,
+                    timerProgressBar: true,
+                    showCloseButton: true,
+                    didOpen: (element) => {
+                        element.addEventListener('mouseenter', swal.stopTimer);
+                        element.addEventListener('mouseleave', swal.resumeTimer);
+                    },
+                });
 
-                    @if (session('error'))
-                        Toast.fire({
-                            icon: 'error',
-                            title: {!! json_encode(session('error')) !!}
-                        });
-                    @endif
-
-                    @if ($errors->any())
-                        Toast.fire({
-                            icon: 'error',
-                            title: 'Terdapat Kesalahan',
-                            html: `<ul style="text-align: left; margin: 0; padding-left: 15px; font-size: 0.9em; list-style-type: disc;">
-                                @foreach ($errors->all() as $error)
-                                    <li>{{ $error }}</li>
-                                @endforeach
-                            </ul>`
-                        });
-                    @endif
+                if (errors.length) {
+                    toast.fire({ icon: 'error', titleText: 'Periksa input', text: errors.join(' · ') });
+                } else {
+                    toast.fire({ icon: error ? 'error' : 'success', titleText: error || success });
                 }
             });
         </script>
+    @endif
 
-        @stack('modals')
-=======
     @stack('modals')
 
     @stack('scripts')
     @livewireScripts
 </body>
->>>>>>> main
 
 </html>
