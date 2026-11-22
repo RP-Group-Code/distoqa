@@ -65,7 +65,7 @@ class StockMovementController extends Controller
             'sales_order' => SalesOrder::query()->find($transactionId),
             'warehouse_load' => WarehouseLoad::query()
                 ->with([
-                    'delivery:id,doc_no,status,sales_order_head_id',
+                    'delivery.salesOrder', 'deliveries.salesOrder',
                     'warehouse:id,nama,kode',
                     'salesInvoices:id,load_barang_head_id,doc_no,payment_status,penjualan_head_id',
                 ])
@@ -74,7 +74,7 @@ class StockMovementController extends Controller
                 ->with([
                     'warehouseLoad:id,doc_no,delivery_head_id,gudang_id',
                     'warehouseLoad.warehouse:id,nama,kode',
-                    'warehouseLoad.delivery:id,doc_no,sales_order_head_id',
+                    'warehouseLoad.delivery.salesOrder', 'warehouseLoad.deliveries.salesOrder',
                     'penjualan:id,sales_invoice_head_id,doc_no,status',
                 ])
                 ->find($transactionId),
@@ -160,12 +160,7 @@ class StockMovementController extends Controller
                 $this->salesInvoiceHistoryRowForSalesOrder((int) $sourceTransaction->id),
             ], fn ($row) => ! empty($row['doc_no'] ?? null))),
             'warehouse_load' => array_values(array_filter([
-                $this->salesOrderHistoryRow((int) ($sourceTransaction->delivery?->sales_order_head_id ?? 0)),
-                [
-                    'label' => 'Delivery Order',
-                    'doc_no' => $sourceTransaction->delivery?->doc_no,
-                    'status' => $sourceTransaction->delivery?->status,
-                ],
+                ...$this->loadSourceHistory($sourceTransaction),
                 [
                     'label' => 'Load Gudang',
                     'doc_no' => $sourceTransaction->doc_no,
@@ -174,12 +169,7 @@ class StockMovementController extends Controller
                 $this->salesInvoiceHistoryRowForLoad((int) $sourceTransaction->id),
             ], fn ($row) => ! empty($row['doc_no'] ?? null))),
             'sales_invoice' => array_values(array_filter([
-                $this->salesOrderHistoryRow((int) ($sourceTransaction->warehouseLoad?->delivery?->sales_order_head_id ?? 0)),
-                [
-                    'label' => 'Delivery Order',
-                    'doc_no' => $sourceTransaction->warehouseLoad?->delivery?->doc_no,
-                    'status' => $sourceTransaction->warehouseLoad?->delivery?->status,
-                ],
+                ...$this->loadSourceHistory($sourceTransaction->warehouseLoad, $sourceTransaction->customer_id),
                 [
                     'label' => 'Load Gudang',
                     'doc_no' => $sourceTransaction->warehouseLoad?->doc_no,
@@ -215,9 +205,8 @@ class StockMovementController extends Controller
     private function loadHistoryRowForSalesOrder(int $salesOrderId): ?array
     {
         $load = WarehouseLoad::query()
-            ->whereHas('delivery', function ($query) use ($salesOrderId) {
-                $query->where('sales_order_head_id', $salesOrderId);
-            })
+            ->where(fn ($q) => $q->whereHas('delivery', fn ($d) => $d->where('sales_order_head_id', $salesOrderId))
+                ->orWhereHas('deliveries', fn ($d) => $d->where('sales_order_head_id', $salesOrderId)))
             ->latest('id')
             ->first(['doc_no', 'status']);
 
@@ -229,11 +218,10 @@ class StockMovementController extends Controller
     private function salesInvoiceHistoryRowForSalesOrder(int $salesOrderId): ?array
     {
         $salesInvoice = SalesInvoice::query()
-            ->whereHas('warehouseLoad', function ($query) use ($salesOrderId) {
-                $query->whereHas('delivery', function ($deliveryQuery) use ($salesOrderId) {
-                    $deliveryQuery->where('sales_order_head_id', $salesOrderId);
-                });
-            })
+            ->where('customer_id', SalesOrder::query()->select('customer_id')->whereKey($salesOrderId))
+            ->whereHas('warehouseLoad', fn ($q) => $q->where(fn ($head) => $head
+                ->whereHas('delivery', fn ($d) => $d->where('sales_order_head_id', $salesOrderId))
+                ->orWhereHas('deliveries', fn ($d) => $d->where('sales_order_head_id', $salesOrderId))))
             ->latest('id')
             ->first(['doc_no', 'payment_status']);
 
@@ -254,17 +242,20 @@ class StockMovementController extends Controller
             : null;
     }
 
-    private function salesOrderHistoryRow(int $salesOrderId): ?array
+    private function loadSourceHistory(?WarehouseLoad $load, ?int $customerId = null): array
     {
-        if ($salesOrderId <= 0) {
-            return null;
+        $rows = [];
+        foreach ($load?->sourceDeliveries() ?? [] as $delivery) {
+            $so = $delivery->salesOrder;
+            if ($customerId && $so?->customer_id != $customerId) {
+                continue;
+            }
+            if ($so) {
+                $rows[] = ['label' => 'Sales Order', 'doc_no' => $so->doc_no, 'status' => $so->status];
+            }
+            $rows[] = ['label' => 'Delivery Order', 'doc_no' => $delivery->doc_no, 'status' => $delivery->status];
         }
-
-        $salesOrder = SalesOrder::query()->find($salesOrderId, ['doc_no', 'status']);
-
-        return $salesOrder
-            ? ['label' => 'Sales Order', 'doc_no' => $salesOrder->doc_no, 'status' => $salesOrder->status]
-            : null;
+        return $rows;
     }
 
     private function resolveLatestTransactionDocument(array $documentHistory, mixed $sourceTransaction): array

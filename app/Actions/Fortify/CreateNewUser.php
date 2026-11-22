@@ -3,7 +3,9 @@
 namespace App\Actions\Fortify;
 
 use App\Models\User;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 use Laravel\Jetstream\Jetstream;
@@ -21,6 +23,14 @@ class CreateNewUser implements CreatesNewUsers
     public function create(array $input): User
     {
         $input['username'] = strtolower(trim((string) ($input['username'] ?? '')));
+
+        if (blank($input['password'] ?? null) && blank($input['password_confirmation'] ?? null)) {
+            $encrypted = Storage::disk('local')->get('private/new-user-password.enc');
+            if ($encrypted) {
+                $input['password'] = Crypt::decryptString($encrypted);
+                $input['password_confirmation'] = $input['password'];
+            }
+        }
 
         Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],

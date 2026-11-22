@@ -67,6 +67,8 @@ class BranchIsolationTest extends TestCase
 
         (require database_path('migrations/2026_11_21_000003_scope_operations_to_branches.php'))->up();
         (require database_path('migrations/2026_11_22_000001_add_driver_assignments.php'))->up();
+        (require database_path('migrations/2026_11_22_000002_add_departure_date_to_warehouse_loads.php'))->up();
+        (require database_path('migrations/2026_11_22_000003_add_delivery_sources_to_warehouse_loads.php'))->up();
         $this->withoutMiddleware(EnsureTwoFactorEnabled::class);
         $this->withoutVite();
     }
@@ -127,7 +129,7 @@ class BranchIsolationTest extends TestCase
         $this->get(route('dashboard'))->assertOk()->assertSee($order->doc_no);
 
         $this->actingAs($other)->get(route('purchase-orders.edit', $order->id))->assertNotFound();
-        $this->post(route('purchase-orders.bulk-status'), ['ids' => [$order->id], 'status' => 'approved'])->assertSessionHasErrors('ids.0');
+        $this->post(route('purchase-orders.bulk-status'), ['ids' => [$order->id], 'status' => 'approved'] + $this->statusCredentials())->assertSessionHasErrors('ids.0');
         $this->get(route('branch-transactions.show', $entry->id))->assertNotFound();
         $this->get(route('dashboard'))->assertOk()->assertDontSee($order->doc_no);
         $this->actingAs($this->account('Warehouse', $this->palembang))->get(route('branch-transactions.show', $entry->id))->assertNotFound();
@@ -318,7 +320,7 @@ class BranchIsolationTest extends TestCase
             }
 
             if ($route === 'purchase-orders') {
-                $this->post(route($route.'.bulk-status'), ['ids' => [$draft], 'status' => 'approved'])
+                $this->post(route($route.'.bulk-status'), ['ids' => [$draft], 'status' => 'approved'] + $this->statusCredentials())
                     ->assertRedirect(route($route.'.index'))->assertSessionHasNoErrors();
                 $this->assertDatabaseHas($table, ['id' => $draft, 'status' => 'approved']);
             }
@@ -355,7 +357,12 @@ class BranchIsolationTest extends TestCase
         $order = $orderIds[$this->palembang];
         $this->assertDatabaseHas('delivery_head', ['sales_order_head_id' => $order, 'cabang_id' => $this->palembang, 'created_by' => $operator->id]);
         $delivery = DB::table('delivery_head')->where('sales_order_head_id', $order)->value('id');
-        $this->post(route('deliveries.bulk-status'), ['ids' => [$delivery], 'status' => 'delivered'])
+        $this->get(route('deliveries.create'))->assertOk()->assertDontSee('SO-Palembang');
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('sales_order_head_id');
+        $this->assertSame(1, DB::table('delivery_head')->where('sales_order_head_id', $order)->count());
+        $this->get(route('deliveries.edit', $delivery))->assertOk()->assertSee('SO-Palembang');
+        $this->put(route('deliveries.update', $delivery), $payload)->assertSessionHasNoErrors();
+        $this->post(route('deliveries.bulk-status'), ['ids' => [$delivery], 'status' => 'delivered'] + $this->statusCredentials())
             ->assertRedirect(route('deliveries.index'))->assertSessionHasNoErrors();
         $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'post']);
 
@@ -363,7 +370,7 @@ class BranchIsolationTest extends TestCase
             'sales_order_head_id' => $order, 'delivery_head_id' => $delivery, 'gudang_id' => $warehouse,
             'cabang_id' => $this->palembang, 'doc_no' => 'LOAD-POSTING-UJI', 'status' => 'draft',
         ]);
-        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'])
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'] + $this->statusCredentials())
             ->assertRedirect(route('warehouse-loads.index'))->assertSessionHasNoErrors();
         $this->assertDatabaseHas('delivery_head', ['id' => $delivery, 'status' => 'post']);
         $this->get(route('deliveries.edit', $delivery))->assertForbidden();
@@ -371,6 +378,69 @@ class BranchIsolationTest extends TestCase
         $this->get(route('stocks.index'))->assertOk()->assertSee('Produk Palembang')->assertDontSee('Produk Jakarta');
         $otherStock = DB::table('stok_barang')->where('cabang_id', $this->jakarta)->value('id');
         $this->get(route('stocks.edit', $otherStock))->assertNotFound();
+    }
+
+    public function test_two_deliveries_share_a_load_without_mixing_customers_or_quantities(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $operator = $this->account('Operations', $this->palembang);
+        $salesman = $this->account('Salesman', $this->palembang);
+        $warehouse = DB::table('gudang')->insertGetId($branch + ['kode' => 'GDG-LD02', 'nama' => 'Gudang Muat']);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'MULTI', 'nama' => 'Produk Bersama']);
+        $this->addSalesStock($item, 20);
+        $customers = $deliveries = $orders = $lines = [];
+        foreach ([2, 5] as $qty) {
+            $customers[] = $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'C'.$qty, 'nama' => 'Toko '.$qty]);
+            $rep = DB::table('salesman')->insertGetId($branch + ['kode' => 'REP-'.$qty, 'nama' => 'Salesman '.$qty,
+                'user_id' => $qty === 5 ? $salesman->id : null]);
+            $orders[] = $order = DB::table('sales_order_head')->insertGetId($branch + [
+                'salesman_id' => $rep, 'customer_id' => $customer, 'doc_no' => 'SO-'.$qty, 'created_by' => $qty === 5 ? $salesman->id : $operator->id,
+            ]);
+            $deliveries[] = $delivery = DB::table('delivery_head')->insertGetId($branch + [
+                'sales_order_head_id' => $order, 'doc_no' => 'DO-'.$qty, 'status' => 'delivered',
+            ]);
+            DB::table('delivery_detail')->insert(['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => $qty]);
+            $lines[] = ['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => $qty];
+        }
+        $payload = ['delivery_ids' => $deliveries, 'details' => $lines, 'gudang_id' => $warehouse,
+            'tanggal_keberangkatan' => '2026-11-24', 'status' => 'draft'];
+        $this->actingAs($operator)->get(route('warehouse-loads.create'))->assertOk()->assertSee('multiple required', false)
+            ->assertSeeText('Toko 2')->assertSeeText('Toko 5')->assertSee('<summary', false);
+        $this->post(route('warehouse-loads.store'), array_replace($payload, ['details' => [$lines[0]]]))->assertSessionHasErrors('details');
+        $this->post(route('warehouse-loads.store'), $payload)->assertSessionHasNoErrors();
+        $load = DB::table('load_barang_head')->where('delivery_head_id', $deliveries[0])->first();
+        $this->get(route('operations.transactions.print', ['warehouse-loads', $load->id]))->assertOk()
+            ->assertSeeTextInOrder(['No. Kendaraan', 'Gudang Muat', 'Kode Barang / Nama Barang',
+                'DO-2 — Toko 2 — Salesman 2', 'Produk Bersama', 'DO-5 — Toko 5 — Salesman 5', 'Produk Bersama'])
+            ->assertDontSee('<dt>Delivery Order</dt>', false);
+        foreach ($lines as $line) {
+            $this->assertDatabaseHas('load_barang_detail', $line + ['load_barang_head_id' => $load->id]);
+        }
+        $this->post(route('warehouse-loads.store'), $payload)->assertSessionHasErrors('delivery_ids');
+        $this->get(route('warehouse-loads.edit', $load->id))->assertOk()->assertSeeText('DO-2')->assertSeeText('DO-5');
+        $edit = $payload + ['doc_no' => $load->doc_no];
+        $edit['details'][1]['qty'] = 6;
+        $this->put(route('warehouse-loads.update', $load->id), $edit)->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('load_barang_detail', $lines[1] + ['load_barang_head_id' => $load->id]);
+        $this->put(route('warehouse-loads.update', $load->id), $payload + ['doc_no' => $load->doc_no])->assertSessionHasNoErrors();
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load->id], 'status' => 'loaded'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        foreach ($deliveries as $delivery) {
+            $this->assertDatabaseHas('delivery_head', ['id' => $delivery, 'status' => 'post']);
+        }
+        $this->assertEquals(5, \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder($orders[1])[$item]);
+        $this->actingAs($salesman)->get(route('mobile.listing', 'loads'))->assertOk()->assertSeeText('Toko 5')->assertDontSeeText('Toko 2');
+        $finance = $this->account('Finance', $this->palembang);
+        $invoice = ['customer_id' => $customers[0], 'load_barang_head_id' => $load->id, 'payment_status' => 'draft',
+            'details' => [['barang_id' => $item, 'qty' => 5, 'dpp' => 500]]];
+        $this->actingAs($finance)->get(route('sales-invoices.create'))->assertOk()->assertSeeText('DO-5');
+        $this->post(route('sales-invoices.store'), $invoice)->assertSessionHasErrors('details');
+        $invoice['customer_id'] = $customers[1];
+        $this->post(route('sales-invoices.store'), $invoice)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_invoice_head', ['customer_id' => $customers[1], 'load_barang_head_id' => $load->id]);
+        $invoiceId = DB::table('sales_invoice_head')->where('load_barang_head_id', $load->id)->value('id');
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$invoiceId], 'payment_status' => 'paid'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('load_barang_head', ['id' => $load->id, 'status' => 'loaded']);
+        $this->assertDatabaseHas('penjualan_head', ['customer_id' => $customers[1], 'sales_order_head_id' => $orders[1]]);
     }
 
     public function test_mobile_salesman_can_create_customers_and_only_manage_own_orders(): void
@@ -412,6 +482,10 @@ class BranchIsolationTest extends TestCase
             'customer_id' => $customer->id, 'salesman_id' => $otherSalesmanId, 'status' => 'post',
             'details' => [['barang_id' => $item, 'unit_level' => 2, 'quantity' => 2, 'dpp' => 1, 'disc' => 5, 'ppn' => 0]],
         ];
+        $unlinked = $this->account('Salesman', $this->palembang);
+        $this->actingAs($unlinked)->post(route('mobile.sales-orders.store'), $payload)->assertSessionHasErrors('salesman_id');
+        $this->assertDatabaseMissing('sales_order_head', ['created_by' => $unlinked->id]);
+        $this->actingAs($salesman);
         $this->post(route('mobile.sales-orders.store'), array_replace($payload, [
             'details' => [array_replace($payload['details'][0], ['unit_level' => 3])],
         ]))->assertSessionHasErrors('details.0.unit_level');
@@ -471,15 +545,20 @@ class BranchIsolationTest extends TestCase
         $warehouse = DB::table('gudang')->insertGetId($branch + ['kode' => 'GDG-LD01', 'nama' => 'Gudang Loading Mobile']);
         $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'DRV-CUS', 'nama' => 'Customer Pengiriman']);
         $item = DB::table('barang')->insertGetId($branch + ['sku' => 'DRV-BRG', 'nama' => 'Barang Pengiriman']);
-        $order = DB::table('sales_order_head')->insertGetId($branch + ['customer_id' => $customer, 'doc_no' => 'DRV-SO', 'status' => 'post']);
+        $salesman = DB::table('salesman')->insertGetId($branch + ['kode' => 'SL-01', 'nama' => 'Salesman Muatan']);
+        $order = DB::table('sales_order_head')->insertGetId($branch + ['customer_id' => $customer, 'salesman_id' => $salesman, 'doc_no' => 'DRV-SO', 'status' => 'post']);
         $delivery = DB::table('delivery_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'doc_no' => 'DRV-DO', 'status' => 'delivered']);
         DB::table('delivery_detail')->insert(['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => 3]);
+        $this->get(route('warehouse-loads.create'))->assertOk()->assertSee('Salesman Muatan')->assertSee($driver->name)
+            ->assertSee('name="tanggal_keberangkatan"', false);
         $this->post(route('warehouse-loads.store'), [
+            'tanggal_keberangkatan' => '2026-11-23',
             'delivery_head_id' => $delivery, 'gudang_id' => $warehouse, 'mobil_id' => $car,
             'doc_no' => 'LOAD-UJI', 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 3]],
         ])->assertSessionHasNoErrors()->assertRedirect(route('warehouse-loads.index'));
         $load = DB::table('load_barang_head')->where('mobil_id', $car)->first();
         $this->assertEquals($driver->id, $load->driver_user_id);
+        $this->assertSame('2026-11-23', $load->tanggal_keberangkatan);
 
         $this->actingAs($driver)->get(route('dashboard'))->assertRedirect(route('mobile.dashboard'));
         $this->get(route('mobile.dashboard'))->assertOk()->assertSeeText('Dashboard Driver');
@@ -504,11 +583,14 @@ class BranchIsolationTest extends TestCase
         $this->actingAs($driver)->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
         $this->actingAs($otherBranch)->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
 
-        $this->actingAs($ops)->put(route('warehouse-loads.update', $load->id), [
+        $this->actingAs($ops)->get(route('warehouse-loads.edit', $load->id))->assertOk()
+            ->assertSeeText('Salesman Muatan')->assertSee('2026-11-23')->assertSee('data-driver="'.e($driver->name).'"', false);
+        $this->put(route('warehouse-loads.update', $load->id), [
+            'tanggal_keberangkatan' => '2026-11-24',
             'delivery_head_id' => $delivery, 'gudang_id' => $warehouse, 'mobil_id' => $secondCar,
             'doc_no' => $load->doc_no, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 3]],
         ])->assertSessionHasNoErrors()->assertRedirect(route('warehouse-loads.index'));
-        $this->assertDatabaseHas('load_barang_head', ['id' => $load->id, 'mobil_id' => $secondCar, 'driver_user_id' => $replacement->id]);
+        $this->assertDatabaseHas('load_barang_head', ['id' => $load->id, 'tanggal_keberangkatan' => '2026-11-24', 'mobil_id' => $secondCar, 'driver_user_id' => $replacement->id]);
         $this->actingAs($replacement)->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
         $this->actingAs($driver)->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
     }
@@ -532,7 +614,12 @@ class BranchIsolationTest extends TestCase
             ],
         ];
 
-        $this->actingAs($finance)->get(route('sales-orders.create'))->assertOk()->assertDontSee('name="cabang_id"', false);
+        $linkedUser = $this->account('Salesman', $this->palembang);
+        DB::table('salesman')->insert(['nama' => 'Salesman Terdaftar', 'kode' => 'LINK', 'cabang_id' => $this->palembang, 'user_id' => $linkedUser->id]);
+        $unlinkedId = DB::table('salesman')->insertGetId(['nama' => 'Salesman Tanpa Akun', 'kode' => 'UNLINK', 'cabang_id' => $this->palembang]);
+        $this->actingAs($finance)->get(route('sales-orders.create'))->assertOk()->assertDontSee('name="cabang_id"', false)
+            ->assertSeeText('No. User '.$linkedUser->username)->assertDontSeeText('Salesman Tanpa Akun');
+        $this->post(route('sales-orders.store'), $payload + ['salesman_id' => $unlinkedId])->assertSessionHasErrors('salesman_id');
         $this->post(route('sales-orders.store'), $payload)
             ->assertSessionHasNoErrors()->assertRedirect(route('sales-orders.index'));
 
@@ -598,9 +685,10 @@ class BranchIsolationTest extends TestCase
                 'Driver' => '0021301',
             ]);
 
+        $initialPassword = Str::random(24);
+        \Illuminate\Support\Facades\Storage::fake('local')->put('private/new-user-password.enc', encrypt($initialPassword, false));
         $payload = [
             'email' => 'finance-employee@example.test', 'role_id' => $role->id,
-            'password' => 'SecureTest123!', 'password_confirmation' => 'SecureTest123!',
             'name' => 'Nama Kiriman', 'username' => 'username-kiriman',
         ];
         foreach ([$other, $inactive] as $unavailable) {
@@ -610,6 +698,7 @@ class BranchIsolationTest extends TestCase
         $this->post(route('human-capital.users.store'), $payload + ['pegawai_id' => $employee])
             ->assertSessionHasNoErrors()->assertRedirect(route('human-capital.users.index'))->assertSessionHas('success', 'User 0021031 berhasil ditambahkan.');
         $user = User::where('username', '0021031')->firstOrFail();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check($initialPassword, $user->password));
         $this->assertSame('Pegawai Keuangan Palembang', $user->name);
         $this->assertSame($this->palembang, $user->cabang_id);
         $this->assertSame($role->id, $user->role_id);
@@ -650,6 +739,114 @@ class BranchIsolationTest extends TestCase
             'nip' => Str::random(12), 'nama' => $name, 'cabang_id' => $branchId,
             'jabatan_id' => $positionId, 'tanggal_masuk' => '2026-01-01', 'status' => $status,
         ]);
+    }
+
+    public function test_master_import_templates_round_trip_for_all_masters(): void
+    {
+        (require database_path('migrations/2026_11_22_000004_create_master_imports_table.php'))->up();
+        $this->actingAs($this->account('Power Admin', $this->palembang));
+        $this->get(route('master-imports.index'))->assertOk()->assertSee('Unduh template Excel');
+        DB::table('jabatan')->insert(['kode' => 'J', 'nama' => 'Lapangan', 'kategori' => 'lapangan', 'cabang_id' => $this->palembang]);
+
+        $examples = [
+            'jenis-barang' => ['jenis_barang', ['kode' => '0001']],
+            'group-barang' => ['group_barang', ['kode' => 'G', 'kode_jenis_barang' => '0001']],
+            'satuan' => ['satuan', ['kode' => 'PCS']],
+            'supplier' => ['supplier', ['kode' => 'SUP']],
+            'gudang' => ['gudang', ['kode' => 'GD']],
+            'barang' => ['barang', ['sku' => '00011', 'kode_supplier' => 'SUP', 'kode_gudang' => 'GD', 'kode_satuan' => 'PCS']],
+            'group-customer' => ['group_customer', ['kode' => 'GC']],
+            'salesman' => ['salesman', ['kode' => 'S']],
+            'customer' => ['customer', ['kode' => 'C', 'kode_group_customer' => 'GC', 'kode_salesman' => 'S']],
+            'mobil' => ['mobil', ['plat_nomor' => 'B 1234']],
+            'pegawai' => ['pegawai', ['nip' => '991012', 'kode_jabatan' => 'J', 'tanggal_masuk' => '2026-11-22', 'grade' => '1', 'salary' => '0', 'tunjangan' => '0']],
+        ];
+        foreach ($examples as $master => [$table, $values]) {
+            $values['nama'] = 'Contoh '.$master;
+            $guide = $this->get(route('master-imports.index', ['master' => $master]))->assertOk();
+            $template = $this->get(route('master-imports.template', $master))->assertOk()->streamedContent();
+            $file = tmpfile();
+            try {
+                fwrite($file, $template);
+                $path = stream_get_meta_data($file)['uri'];
+                $book = (new \PhpOffice\PhpSpreadsheet\Reader\Xlsx())->load($path);
+                $sheet = $book->getActiveSheet();
+                foreach ($sheet->getRowIterator(1, 1)->current()->getCellIterator() as $cell) {
+                    $field = $cell->getValue();
+                    $guide->assertSee('<code>'.e($field).'</code>', false);
+                    if (isset($values[$field])) {
+                        $sheet->setCellValueExplicit($cell->getColumn().'2', $values[$field], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                    }
+                }
+                (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($path);
+                $book->disconnectWorksheets();
+                $upload = \Illuminate\Http\UploadedFile::fake()->createWithContent('data.xlsx', file_get_contents($path));
+                $this->post(route('master-imports.preview', $master), ['file' => $upload])->assertRedirect();
+            } finally {
+                fclose($file);
+            }
+            $log = DB::table('master_imports')->where('master', $master)->first();
+            $this->assertSame('ready', $log->status, $master.' '.$log->errors);
+            $this->assertDatabaseMissing($table, ['nama' => $values['nama']]);
+            $this->get(route('master-imports.show', $log->id))->assertOk();
+            $this->post(route('master-imports.confirm', $log->id))->assertRedirect();
+            $this->assertDatabaseHas('master_imports', ['id' => $log->id, 'status' => 'completed', 'inserted' => 1]);
+            $this->assertDatabaseHas($table, ['nama' => $values['nama'], 'cabang_id' => $this->palembang, array_key_first($values) => reset($values)]);
+        }
+        $this->get(route('master-imports.history'))->assertOk();
+    }
+
+    public function test_master_import_validation_ownership_and_atomic_confirmation(): void
+    {
+        (require database_path('migrations/2026_11_22_000004_create_master_imports_table.php'))->up();
+        $actor = $this->account('Power Admin', $this->palembang);
+        $this->actingAs($actor);
+        $preview = function (string $content) {
+            $upload = \Illuminate\Http\UploadedFile::fake()->createWithContent('data.csv', $content);
+            $this->post(route('master-imports.preview', 'supplier'), ['file' => $upload])->assertRedirect();
+            return DB::table('master_imports')->latest('id')->first();
+        };
+        $duplicate = $preview("kode;nama\nX;Satu\nX;Dua");
+        $this->assertSame('failed', $duplicate->status);
+        $this->assertArrayHasKey(3, json_decode($duplicate->errors, true));
+        $log = $preview("kode,nama\nX,Satu\nY,Dua");
+        $this->assertSame('ready', $log->status);
+        $confirm = route('master-imports.confirm', $log->id);
+        $this->actingAs($this->account('Power Admin', $this->palembang))->post($confirm)->assertNotFound();
+        $this->actingAs($this->account('Power Admin', $this->jakarta))->get(route('master-imports.show', $log->id))->assertNotFound();
+        $this->actingAs($this->account('Finance', $this->palembang))->get(route('master-imports.template', 'supplier'))->assertForbidden();
+        DB::table('supplier')->insert(['kode' => 'Y', 'nama' => 'Sudah ada', 'cabang_id' => $this->palembang]);
+        $this->actingAs($actor)->post($confirm)->assertRedirect();
+        $this->post($confirm)->assertRedirect();
+        $this->assertDatabaseHas('master_imports', ['id' => $log->id, 'status' => 'failed', 'inserted' => 0, 'failed' => 1, 'pending_rows' => null]);
+        $this->assertDatabaseMissing('supplier', ['kode' => 'X']);
+    }
+
+    private function statusCredentials(): array
+    {
+        $authenticator = app(\PragmaRX\Google2FA\Google2FA::class);
+        $secret = $authenticator->generateSecretKey();
+        auth()->user()->forceFill(['two_factor_secret' => encrypt($secret)])->save();
+        return ['current_password' => 'password', 'transaction_otp' => $authenticator->getCurrentOtp($secret)];
+    }
+
+    public function test_sensitive_status_needs_password_and_fresh_otp_for_the_current_user(): void
+    {
+        $this->actingAs($this->account('Finance', $this->jakarta));
+        $id = DB::table('purchase_order_head')->where('doc_no', 'PO-LAMA')->value('id');
+        $url = route('purchase-orders.bulk-status');
+        $payload = ['ids' => [$id], 'status' => 'approved'];
+        $credentials = $this->statusCredentials();
+
+        $this->put(route('purchase-orders.update', $id), ['status' => 'post'])->assertSessionHasErrors('confirmation');
+        $this->post($url, $payload + ['current_password' => 'incorrect'] + $credentials)->assertSessionHasErrors('confirmation');
+        $this->post($url, $payload + ['transaction_otp' => 'invalid'] + $credentials)->assertSessionHasErrors('confirmation');
+        $this->assertArrayNotHasKey('transaction_otp', session('_old_input', []));
+        $this->assertArrayNotHasKey('current_password', session('_old_input', []));
+        $this->assertDatabaseMissing('purchase_order_head', ['id' => $id, 'status' => 'approved']);
+        $this->post($url, $payload + $credentials)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('purchase_order_head', ['id' => $id, 'status' => 'approved']);
+        $this->post($url, $payload + $credentials)->assertSessionHasErrors('confirmation');
     }
 
     private function account(string $role, ?int $branchId): User

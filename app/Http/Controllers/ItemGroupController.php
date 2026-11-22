@@ -28,13 +28,18 @@ class ItemGroupController extends Controller
         return view('item-groups.create', compact('itemTypes'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'jenis_barang_id' => ['nullable', 'exists:jenis_barang,id'],
             'kode' => ['required', 'string', 'max:100', Rule::unique('group_barang', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         ItemGroup::create($validated);
 

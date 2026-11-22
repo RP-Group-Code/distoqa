@@ -6,6 +6,8 @@ use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Collection;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class WarehouseLoad extends Model
@@ -22,6 +24,7 @@ class WarehouseLoad extends Model
         'gudang_id',
         'mobil_id',
         'driver_user_id',
+        'tanggal_keberangkatan',
         'doc_no',
         'status',
         'created_by',
@@ -30,6 +33,16 @@ class WarehouseLoad extends Model
     public function delivery(): BelongsTo
     {
         return $this->belongsTo(Delivery::class, 'delivery_head_id');
+    }
+
+    public function deliveries(): BelongsToMany
+    {
+        return $this->belongsToMany(Delivery::class, 'load_barang_do', 'load_barang_head_id', 'delivery_head_id');
+    }
+
+    public function sourceDeliveries(): Collection
+    {
+        return $this->deliveries->isNotEmpty() ? $this->deliveries : collect([$this->delivery])->filter();
     }
 
     public function warehouse(): BelongsTo

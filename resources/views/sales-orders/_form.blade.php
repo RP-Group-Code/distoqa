@@ -102,9 +102,9 @@
     <div>
         <x-label for="salesman_id" value="Salesman" />
         <select id="salesman_id" name="salesman_id" class="js-tom-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih salesman">
-            <option value="">Pilih salesman</option>
+            <option value="">{{ isset($salesOrder) && $salesOrder->salesman_id && ! $salesmen->contains('id', $salesOrder->salesman_id) ? 'Pertahankan penugasan salesman sebelumnya' : 'Pilih salesman' }}</option>
             @foreach ($salesmen as $salesman)
-                <option value="{{ $salesman->id }}" @selected((string) old('salesman_id', $salesOrder->salesman_id ?? '') === (string) $salesman->id)>{{ $salesman->nama }} {{ $salesman->kode ? '(' . $salesman->kode . ')' : '' }}</option>
+                <option value="{{ $salesman->id }}" @selected((string) old('salesman_id', $salesOrder->salesman_id ?? '') === (string) $salesman->id)>{{ $salesman->nama }} {{ $salesman->kode ? '(' . $salesman->kode . ')' : '' }} — No. User {{ $salesman->username ?? $salesman->account_id }}</option>
             @endforeach
         </select>
         <x-input-error for="salesman_id" class="mt-2" />

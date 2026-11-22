@@ -31,27 +31,18 @@
 
     $warehouseLoadsPayload = $warehouseLoads
         ->map(function ($warehouseLoad) {
-            return [
-                'id' => $warehouseLoad->id,
-                'doc_no' => $warehouseLoad->doc_no,
-                'delivery_doc_no' => $warehouseLoad->delivery?->doc_no,
-                'sales_order_doc_no' => $warehouseLoad->delivery?->salesOrder?->doc_no,
-                'customer_id' => $warehouseLoad->delivery?->salesOrder?->customer_id,
-                'status' => $warehouseLoad->status,
-                'details' => $warehouseLoad->details
-                    ->map(function ($detail) {
-                        $itemName = $detail->item?->nama ?? ('Barang ID ' . $detail->barang_id);
-                        $itemSku = $detail->item?->sku;
-
-                        return [
-                            'barang_id' => (int) $detail->barang_id,
-                            'barang_label' => $itemName . ($itemSku ? ' (' . $itemSku . ')' : ''),
-                            'qty' => (float) $detail->qty,
-                        ];
-                    })
-                    ->values()
-                    ->all(),
-            ];
+            $sources = $warehouseLoad->sourceDeliveries()->keyBy('id');
+            $stops = $warehouseLoad->details
+                ->groupBy(fn ($line) => $sources->get($line->delivery_head_id ?? $warehouseLoad->delivery_head_id)?->salesOrder?->customer_id)
+                ->map(fn ($lines) => $lines->groupBy('barang_id')->map(function ($items, $id) {
+                    $item = $items->first()->item;
+                    return [
+                        'barang_id' => $id,
+                        'barang_label' => $item?->nama,
+                        'qty' => $items->sum('qty'),
+                    ];
+                })->filter(fn ($line) => $line['qty'] > 0)->values());
+            return ['id' => $warehouseLoad->id, 'customers' => $stops];
         })
         ->values()
         ->all();
@@ -81,7 +72,7 @@
             <option value="">Pilih Load Gudang</option>
             @foreach ($warehouseLoads as $warehouseLoad)
                 <option value="{{ $warehouseLoad->id }}" @selected((string) old('load_barang_head_id', $salesInvoice->load_barang_head_id ?? '') === (string) $warehouseLoad->id)>
-                    {{ $warehouseLoad->doc_no }}{{ $warehouseLoad->delivery?->doc_no ? ' | DO: '.$warehouseLoad->delivery->doc_no : '' }}{{ $warehouseLoad->delivery?->salesOrder?->doc_no ? ' | SO: '.$warehouseLoad->delivery->salesOrder->doc_no : '' }}
+                    {{ $warehouseLoad->doc_no }} · {{ $warehouseLoad->sourceDeliveries()->pluck('doc_no')->implode(', ') }}
                 </option>
             @endforeach
         </select>
@@ -387,15 +378,13 @@
 
             const populateRowsFromWarehouseLoad = (warehouseLoadId) => {
                 const selected = warehouseLoadMap.get(String(warehouseLoadId || ''));
-                const details = Array.isArray(selected?.details) ? selected.details : [];
-
-                if (selected?.customer_id) {
-                    if (customerSelect.tomselect) {
-                        customerSelect.tomselect.setValue(String(selected.customer_id), true);
-                    } else {
-                        customerSelect.value = String(selected.customer_id);
-                    }
+                const customers = selected?.customers ?? {};
+                const ids = Object.keys(customers);
+                if (ids.length === 1 && customerSelect.value !== ids[0]) {
+                    if (customerSelect.tomselect) customerSelect.tomselect.setValue(ids[0], true);
+                    else customerSelect.value = ids[0];
                 }
+                const details = customers[customerSelect.value] ?? [];
 
                 if (!details.length) {
                     clearRows();
@@ -477,7 +466,10 @@
             };
 
             addRowButton.addEventListener('click', addRow);
-            customerSelect.addEventListener('change', () => applyCustomerPricingToAllRows(true));
+            customerSelect.addEventListener('change', () => {
+                if (warehouseLoadSelect?.value) populateRowsFromWarehouseLoad(warehouseLoadSelect.value);
+                else applyCustomerPricingToAllRows(true);
+            });
             warehouseLoadSelect?.addEventListener('change', () => {
                 populateRowsFromWarehouseLoad(warehouseLoadSelect.value || '');
             });

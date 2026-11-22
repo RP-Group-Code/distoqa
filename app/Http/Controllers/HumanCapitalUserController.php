@@ -59,8 +59,8 @@ class HumanCapitalUserController extends Controller
     {
         $this->authorizeAccess($request);
         $branches = $this->branches();
-        $employees = Employee::query()->whereIn('cabang_id', $branches->modelKeys())
-            ->where('status', 'active')->whereNull('user_id')->orderBy('nama')->get(['id', 'nama', 'nip', 'cabang_id']);
+        $employees = Employee::query()->with('jobPosition:id,nama')->whereIn('cabang_id', $branches->modelKeys())
+            ->where('status', 'active')->whereNull('user_id')->orderBy('nama')->get(['id', 'nama', 'nip', 'jabatan_id', 'cabang_id']);
         $usernamePreviews = $branches->whereIn('id', $employees->pluck('cabang_id')->unique())
             ->mapWithKeys(fn (Branch $branch) => [$branch->id => $this->availableEmployeeUsernames($branch)]);
 
@@ -201,7 +201,7 @@ class HumanCapitalUserController extends Controller
                 Rule::exists('cabang', 'id')->where(fn ($query) => $query->where(fn ($query) => $query
                     ->whereNull('deleted_at')->orWhere('id', $user?->cabang_id))),
             ],
-            'password' => [$user ? 'nullable' : 'required', 'string', Password::default(), 'confirmed'],
+            'password' => ['nullable', 'string', Password::default(), 'confirmed'],
             'password_confirmation' => ['nullable', 'string'],
         ]);
     }

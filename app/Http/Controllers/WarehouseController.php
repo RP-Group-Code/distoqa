@@ -147,7 +147,7 @@ class WarehouseController extends Controller
         return compact('assignBranches', 'multipleBranches', 'sharedWarehouse', 'branchIds', 'branches', 'branchName');
     }
 
-    private function validateWarehouse(Request $request, bool $assignBranches, ?Warehouse $warehouse = null): array
+    public function validateWarehouse(Request $request, bool $assignBranches, ?Warehouse $warehouse = null): array
     {
         $rules = [
             'kode' => ['required', 'string', 'max:100', Rule::unique('gudang', 'kode')->ignore($warehouse?->id)],

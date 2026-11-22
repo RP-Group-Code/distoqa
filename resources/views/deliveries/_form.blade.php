@@ -143,7 +143,7 @@
 
 @if ($salesOrders->isEmpty())
     <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
-        Data Sales Order belum tersedia. Buat Sales Order terlebih dahulu sebelum membuat Delivery Order.
+        Belum ada Sales Order yang tersedia. Pilih SO berstatus Approved yang belum digunakan pada Delivery Order.
     </div>
 @endif
 

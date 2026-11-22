@@ -133,6 +133,36 @@ async function showConfirmModal(action, { confirmTitle, confirmMessage, confirmL
     return Boolean(result.isConfirmed);
 }
 
+const protectedStatuses = document.querySelector('meta[name="transaction-confirm-statuses"]')?.content.split(',').filter(Boolean) || [];
+
+async function confirmTransactionStatus(form, status) {
+    const count = form.querySelector('[name="ids[]"]') || form.hasAttribute('data-bulk-status-bar')
+        ? new FormData(form).getAll('ids[]').length : 1;
+    const result = await Swal.fire({
+        titleText: 'Konfirmasi status ' + status.replaceAll('_', ' '),
+        html: `<p>Verifikasi akun untuk menyimpan status pada ${count} transaksi.</p>
+            <label for="transaction-password" style="display:block;margin-top:1rem">Password akun Anda</label>
+            <input id="transaction-password" type="password" autocomplete="current-password" class="swal2-input">
+            <label for="transaction-code" style="display:block;margin-top:1rem">Kode Authenticator</label>
+            <input id="transaction-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digit" class="swal2-input">`,
+        showCancelButton: true,
+        cancelButtonText: 'Batal',
+        confirmButtonText: 'Verifikasi dan simpan',
+        focusConfirm: false,
+        didOpen: () => document.getElementById('transaction-password').focus(),
+        preConfirm: () => {
+            const password = document.getElementById('transaction-password').value;
+            const otp = document.getElementById('transaction-code').value.trim();
+            if (!password || !/^[0-9]{6}$/.test(otp)) {
+                Swal.showValidationMessage('Isi password dan kode Authenticator 6 digit.');
+                return false;
+            }
+            return { current_password: password, transaction_otp: otp };
+        },
+    });
+    return result.isConfirmed ? result.value : null;
+}
+
 document.addEventListener(
     'submit',
     async (event) => {
@@ -148,7 +178,9 @@ document.addEventListener(
         }
 
         const action = resolveCrudAction(form, event.submitter);
-        if (!action) {
+        const status = form.elements.namedItem('payment_status')?.value || form.elements.namedItem('status')?.value;
+        const needsCredentials = form.method.toLowerCase() === 'post' && protectedStatuses.includes(status);
+        if (!action && !needsCredentials) {
             return;
         }
 
@@ -157,19 +189,30 @@ document.addEventListener(
             return;
         }
 
-        const confirmed = await showConfirmModal(action, form.dataset);
-        if (!confirmed) {
+        const credentials = needsCredentials ? await confirmTransactionStatus(form, status) : null;
+        if (needsCredentials ? !credentials : !await showConfirmModal(action, form.dataset)) {
             return;
         }
 
-        form.dataset.confirmApproved = 'true';
-
-        if (typeof form.requestSubmit === 'function') {
-            form.requestSubmit(event.submitter || undefined);
-            return;
+        const fields = Object.entries(credentials || {}).map(([name, value]) => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = value;
+            form.append(input);
+            return input;
+        });
+        try {
+            form.dataset.confirmApproved = 'true';
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(event.submitter || undefined);
+            } else {
+                HTMLFormElement.prototype.submit.call(form);
+            }
+        } finally {
+            delete form.dataset.confirmApproved;
+            fields.forEach(field => field.remove());
         }
-
-        HTMLFormElement.prototype.submit.call(form);
     },
     true
 );

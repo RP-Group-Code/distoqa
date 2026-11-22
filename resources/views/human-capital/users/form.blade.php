@@ -37,13 +37,28 @@
                                 <x-label for="pegawai_id" value="Data Pegawai" />
                                 <select id="pegawai_id" name="pegawai_id" x-model="employeeId" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                                     <option value="">Buat akun tanpa data pegawai</option>
+                                    @php($branchNames = $branches->pluck('nama', 'id'))
                                     @foreach ($employees as $employee)
-                                        <option value="{{ $employee->id }}" @selected(in_array(old('pegawai_id'), [$employee->id, (string) $employee->id], true))>{{ $employee->nama }} — {{ $employee->nip }}</option>
+                                        <option value="{{ $employee->id }}" @selected(in_array(old('pegawai_id'), [$employee->id, (string) $employee->id], true))>{{ $employee->nama }} — {{ $employee->nip }} — {{ $employee->jobPosition?->nama ?? 'Jabatan belum diisi' }} — {{ $branchNames[$employee->cabang_id] }}</option>
                                     @endforeach
                                 </select>
                                 <p class="mt-1 text-xs text-gray-500">Pilih pegawai aktif tanpa akun untuk membuat username otomatis.</p>
                             </div>
                         @endunless
+                        <div>
+                            <x-label for="role_id" value="Role Aplikasi *" />
+                            @if ($managedUser->is(auth()->user()))
+                                <input type="hidden" name="role_id" value="{{ $managedUser->role_id }}">
+                                <p class="mt-2 text-sm text-gray-700">{{ $managedUser->appRole?->name }} (role akun sendiri tidak dapat diubah)</p>
+                            @else
+                                <select id="role_id" name="role_id" @unless ($managedUser->exists) x-model="roleId" @endunless required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                    <option value="">Pilih role</option>
+                                    @foreach ($roles as $role)
+                                        <option value="{{ $role->id }}" @selected((string) old('role_id', $managedUser->role_id) === (string) $role->id)>{{ $role->name }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
+                        </div>
                         @foreach (['name' => 'Nama', 'username' => 'Username', 'email' => 'Email'] as $field => $label)
                             <div>
                                 <x-label :for="$field" :value="$label.' *'" />
@@ -62,20 +77,6 @@
                                 @endif
                             </div>
                         @endforeach
-                        <div>
-                            <x-label for="role_id" value="Role Aplikasi *" />
-                            @if ($managedUser->is(auth()->user()))
-                                <input type="hidden" name="role_id" value="{{ $managedUser->role_id }}">
-                                <p class="mt-2 text-sm text-gray-700">{{ $managedUser->appRole?->name }} (role akun sendiri tidak dapat diubah)</p>
-                            @else
-                                <select id="role_id" name="role_id" @unless ($managedUser->exists) x-model="roleId" @endunless required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-                                    <option value="">Pilih role</option>
-                                    @foreach ($roles as $role)
-                                        <option value="{{ $role->id }}" @selected((string) old('role_id', $managedUser->role_id) === (string) $role->id)>{{ $role->name }}</option>
-                                    @endforeach
-                                </select>
-                            @endif
-                        </div>
                         @php($branchRequired = !$managedUser->exists || $managedUser->cabang_id !== null)
                         <div>
                             <x-label for="cabang_id" :value="$branchRequired ? 'Cabang Asal *' : 'Cabang Asal'" />
@@ -91,13 +92,13 @@
                             @endif
                         </div>
                         <div>
-                            <x-label for="password" :value="$managedUser->exists ? 'Password Baru (opsional)' : 'Password *'" />
-                            <input id="password" name="password" type="password" autocomplete="new-password" @required(!$managedUser->exists) class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-                            @if ($managedUser->exists)<p class="mt-1 text-xs text-gray-500">Kosongkan untuk mempertahankan password.</p>@endif
+                            <x-label for="password" :value="$managedUser->exists ? 'Password Baru (opsional)' : 'Password (opsional)'" />
+                            <input id="password" name="password" type="password" autocomplete="new-password" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                            @if ($managedUser->exists)<p class="mt-1 text-xs text-gray-500">Kosongkan untuk mempertahankan password.</p>@else<p class="mt-1 text-xs text-gray-500">Kosongkan untuk memakai password awal akun.</p>@endif
                         </div>
                         <div>
                             <x-label for="password_confirmation" value="Konfirmasi Password" />
-                            <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" @required(!$managedUser->exists) class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                            <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                         </div>
                     </div>
                     <div class="mt-6 flex justify-end"><x-button>Simpan User</x-button></div>

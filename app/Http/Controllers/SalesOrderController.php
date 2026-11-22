@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Item;
+use App\Models\Salesman;
 use App\Models\SalesPrice;
 use App\Models\SalesOrder;
 use App\Models\Stock;
@@ -13,6 +14,7 @@ use App\Support\MobileWorkspace;
 use App\Support\StockMutationSync;
 use App\Support\TransactionEditLock;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -225,7 +227,7 @@ class SalesOrderController extends Controller
 
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
-            'salesman_id' => $mobile ? ['exclude'] : ['nullable', 'exists:salesman,id'],
+            'salesman_id' => $mobile ? ['exclude'] : ['nullable', 'integer'],
             'status' => $mobile ? ['exclude'] : ['required', 'string', 'max:50'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
@@ -233,8 +235,15 @@ class SalesOrderController extends Controller
         ]);
 
         if ($mobile) {
-            $validated['salesman_id'] = $request->user()->salesman?->id;
+            $validated['salesman_id'] = $this->linkedSalesmen()->where('salesman.user_id', $request->user()->id)->value('salesman.id');
+            if ($validated['salesman_id'] === null) {
+                throw ValidationException::withMessages(['salesman_id' => 'Akun Anda belum terhubung ke Master Salesman di cabang ini. Hubungi admin sebelum menyimpan Sales Order.']);
+            }
             $validated['status'] = $salesOrder?->status ?? 'draft';
+        } elseif (isset($validated['salesman_id']) && ! $this->linkedSalesmen()->whereKey($validated['salesman_id'])->exists()) {
+            throw ValidationException::withMessages(['salesman_id' => 'Pilih salesman yang memiliki akun user di cabang ini.']);
+        } elseif (empty($validated['salesman_id']) && $salesOrder?->salesman_id && ! $this->linkedSalesmen()->whereKey($salesOrder->salesman_id)->exists()) {
+            $validated['salesman_id'] = $salesOrder->salesman_id;
         }
 
         $quantityField = $mobile ? 'quantity' : 'qty';
@@ -286,6 +295,12 @@ class SalesOrderController extends Controller
     private function orderListUrl(Request $request): string
     {
         return $request->routeIs('mobile.*') ? route('mobile.listing', 'orders') : route('sales-orders.index');
+    }
+
+    private function linkedSalesmen(): Builder
+    {
+        return Salesman::query()->join('users', fn ($join) => $join->on('users.id', '=', 'salesman.user_id')
+            ->on('users.cabang_id', '=', 'salesman.cabang_id'));
     }
 
     protected function formOptions(?SalesOrder $salesOrder = null): array
@@ -361,7 +376,8 @@ class SalesOrderController extends Controller
                 ->with('groupCustomer:id,kode,nama')
                 ->orderBy('nama')
                 ->get(['id', 'nama', 'group_customer_id']),
-            'salesmen' => \App\Models\Salesman::query()->orderBy('nama')->get(['id', 'nama', 'kode']),
+            'salesmen' => $mobile ? collect() : $this->linkedSalesmen()->orderBy('salesman.nama')
+                ->get(['salesman.id', 'salesman.nama', 'salesman.kode', 'users.username', 'users.id as account_id']),
             'items' => $items,
             'detailQtyBreakdowns' => $detailQtyBreakdowns,
             'mobileItemUnits' => $mobileItemUnits,

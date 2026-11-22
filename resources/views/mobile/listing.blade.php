@@ -62,14 +62,14 @@
                             <h2>{{ $record->doc_no }}</h2>
                             <span class="mobile-chip">{{ \Illuminate\Support\Str::headline($record->status) }}</span>
                         </div>
-                        <p class="mobile-muted">{{ collect([$record->delivery?->doc_no, $record->delivery?->salesOrder?->customer?->nama, $record->warehouse?->nama, $record->car?->plat_nomor])->filter()->implode(' · ') }}</p>
+                        <p class="mobile-muted">{{ collect([$record->sourceDeliveries()->map(fn ($do) => $do->doc_no.' · '.$do->salesOrder?->customer?->nama)->implode(', '), $record->warehouse?->nama, $record->car?->plat_nomor])->filter()->implode(' · ') }}</p>
                         @if ($record->details->isNotEmpty())
                             <details>
                                 <summary>Barang dimuat ({{ $record->details->count() }})</summary>
                                 <ul>
                                     @foreach ($record->details as $detail)
                                         <li>
-                                            <span>{{ $detail->item?->nama ?? 'Barang #'.$detail->barang_id }}</span>
+                                            <span>{{ $detail->item?->nama ?? 'Barang #'.$detail->barang_id }} @if ($record->sourceDeliveries()->count() > 1) · {{ $record->sourceDeliveries()->firstWhere('id', $detail->delivery_head_id)?->doc_no }} @endif</span>
                                             <strong>{{ rtrim(rtrim(number_format($detail->qty, 2, ',', '.'), '0'), ',') }} {{ $detail->item?->satuan1?->nama }}</strong>
                                         </li>
                                     @endforeach

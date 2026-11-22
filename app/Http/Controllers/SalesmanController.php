@@ -69,7 +69,7 @@ class SalesmanController extends Controller
         }
     }
 
-    protected function validateSalesman(Request $request, ?Salesman $salesman = null): array
+    public function validateSalesman(Request $request, ?Salesman $salesman = null): array
     {
         return $request->validate([
             'user_id' => ['nullable', 'exists:users,id'],

@@ -33,15 +33,20 @@ class CarController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'jenis_mobil_id' => ['nullable', 'exists:jenis_mobil,id'],
             'plat_nomor' => ['required', 'string', 'max:100', Rule::unique('mobil', 'plat_nomor')],
             'nama' => ['nullable', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'driver_user_id' => $this->driverRule(),
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         $validated['status'] = 'active';
 

@@ -6,6 +6,7 @@ use App\Models\Delivery;
 use App\Models\SalesOrder;
 use App\Support\DocumentNumberGenerator;
 use App\Support\TransactionEditLock;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,9 +38,9 @@ class DeliveryController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $this->validateDelivery($request);
+        DB::transaction(function () use ($request): void {
+            $validated = $this->validateDelivery($request);
 
-        DB::transaction(function () use ($validated): void {
             $delivery = Delivery::create([
                 'sales_order_head_id' => $validated['sales_order_head_id'],
                 'doc_no' => $this->generateDocNo(),
@@ -54,7 +55,7 @@ class DeliveryController extends Controller
             })->all();
 
             $delivery->details()->createMany($details);
-        });
+        }, 3);
 
         return redirect()
             ->route('deliveries.index')
@@ -70,7 +71,7 @@ class DeliveryController extends Controller
                 'delivery' => $delivery->load(['details.item']),
                 'docNo' => $delivery->doc_no,
             ],
-            $this->formOptions()
+            $this->formOptions($delivery)
         ));
     }
 
@@ -80,7 +81,7 @@ class DeliveryController extends Controller
             $delivery = Delivery::query()->lockForUpdate()->findOrFail($delivery->getKey());
             TransactionEditLock::ensureEditable($delivery->status);
 
-            $validated = $this->validateDelivery($request);
+            $validated = $this->validateDelivery($request, $delivery);
 
             $delivery->update([
                 'sales_order_head_id' => $validated['sales_order_head_id'],
@@ -101,7 +102,7 @@ class DeliveryController extends Controller
             if ($validated['status'] === 'delivered') {
                 $this->markSalesOrdersAsPosted([$validated['sales_order_head_id']]);
             }
-        });
+        }, 3);
 
         return redirect()
             ->route('deliveries.index')
@@ -156,19 +157,25 @@ class DeliveryController extends Controller
             ->with('success', count($validated['ids']).' Delivery Order berhasil diubah status.');
     }
 
-    protected function validateDelivery(Request $request): array
+    protected function validateDelivery(Request $request, ?Delivery $delivery = null): array
     {
         $validated = $request->validate([
-            'sales_order_head_id' => [
-                'required',
-                Rule::exists('sales_order_head', 'id')
-                    ->where(fn ($query) => $query->where('status', 'approved')->whereNull('deleted_at')),
-            ],
+            'sales_order_head_id' => ['required', 'integer'],
             'status' => ['required', Rule::in(['draft', 'pending', 'delivered', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'min:0'],
         ]);
+
+        // Serialize assignment on the SO even when no DO exists yet.
+        $order = $this->eligibleOrders($delivery)->lockForUpdate()->find($validated['sales_order_head_id']);
+        if (! $order) {
+            throw ValidationException::withMessages(['sales_order_head_id' => 'Pilih Sales Order yang sudah disetujui dan tersedia di cabang ini.']);
+        }
+
+        if ($this->otherDeliveries($delivery)->where('sales_order_head_id', $order->id)->lockForUpdate()->first(['id'])) {
+            throw ValidationException::withMessages(['sales_order_head_id' => 'Sales Order ini sudah digunakan pada Delivery Order lain, termasuk DO yang masih Draft.']);
+        }
 
         $validated['details'] = $this->normalizeDetailsFromSalesOrder(
             (int) $validated['sales_order_head_id'],
@@ -184,10 +191,25 @@ class DeliveryController extends Controller
         return $validated;
     }
 
-    protected function formOptions(): array
+    private function eligibleOrders(?Delivery $delivery): Builder
     {
-        $salesOrders = SalesOrder::query()
-            ->where('status', 'approved')
+        return SalesOrder::query()->where(function ($query) use ($delivery) {
+            $query->where('status', 'approved');
+            if ($delivery) {
+                $query->orWhere('id', $delivery->sales_order_head_id);
+            }
+        });
+    }
+
+    private function otherDeliveries(?Delivery $delivery): Builder
+    {
+        return Delivery::query()->when($delivery, fn ($query) => $query->whereKeyNot($delivery->id));
+    }
+
+    protected function formOptions(?Delivery $delivery = null): array
+    {
+        $salesOrders = $this->eligibleOrders($delivery)
+            ->whereNotIn('id', $this->otherDeliveries($delivery)->select('sales_order_head_id'))
             ->with([
                 'customer:id,nama',
                 'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),

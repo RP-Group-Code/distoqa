@@ -117,11 +117,21 @@
                                 <span>Dashboard</span>
                             </a>
                         </li>
-                        <li x-show="matches(['Transaksi Cabang'])">
-                            <a href="{{ route('branch-transactions.index') }}"
-                                class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('branch-transactions.*') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
-                                <span>Transaksi Cabang</span>
-                            </a>
+                        @php($canImport = (bool) \App\Support\MasterImport\Catalog::available($authUser))
+                        <li x-data="{ open: @js(request()->routeIs('master-imports.*', 'branch-transactions.*')) }"
+                            x-show="matches(['Administrasi Log Data','Import Master Data','Transaksi Cabang','Riwayat Import'])"
+                            x-effect="if (hasQuery()) open = true">
+                            <button type="button" @click="open = !open" :aria-expanded="open"
+                                class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                                Administrasi Log Data <span aria-hidden="true" :class="open && 'rotate-180'">⌄</span>
+                            </button>
+                            <ul x-show="open" class="ms-4 space-y-1 border-l border-slate-700 ps-3">
+                                @foreach (['master-imports.index' => 'Import Master Data', 'branch-transactions.index' => 'Transaksi Cabang', 'master-imports.history' => 'Riwayat Import'] as $destination => $label)
+                                    @if ($canImport || $destination === 'branch-transactions.index')
+                                        <li><a href="{{ route($destination) }}" class="block rounded-lg px-3 py-2 text-sm {{ request()->routeIs($destination) || ($destination === 'master-imports.history' && request()->routeIs('master-imports.show')) || ($destination === 'branch-transactions.index' && request()->routeIs('branch-transactions.show')) ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800' }}">{{ $label }}</a></li>
+                                    @endif
+                                @endforeach
+                            </ul>
                         </li>
                     @endif
 

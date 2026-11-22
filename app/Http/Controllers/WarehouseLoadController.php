@@ -22,7 +22,7 @@ class WarehouseLoadController extends Controller
 {
     public function index(): View
     {
-        $warehouseLoads = WarehouseLoad::query()
+        $warehouseLoads = WarehouseLoad::query()->with('deliveries:id,doc_no')
             ->leftJoin('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
             ->leftJoin('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
             ->leftJoin('gudang', 'gudang.id', '=', 'load_barang_head.gudang_id')
@@ -53,59 +53,7 @@ class WarehouseLoadController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'delivery_head_id' => [
-                'required',
-                Rule::exists('delivery_head', 'id')
-                    ->where(fn ($query) => $query->where('status', 'delivered')->whereNull('deleted_at')),
-            ],
-            'gudang_id' => ['required', 'exists:gudang,id'],
-            'mobil_id' => ['nullable', 'exists:mobil,id'],
-            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
-            'details' => ['required', 'array', 'min:1'],
-            'details.*.barang_id' => ['required', 'exists:barang,id'],
-            'details.*.qty' => ['required', 'numeric', 'min:0'],
-        ]);
-
-        $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
-
-        $delivery = BranchData::table('delivery_head')
-            ->where('id', $validated['delivery_head_id'])
-            ->where('status', 'delivered')
-            ->whereNull('deleted_at')
-            ->first(['id', 'sales_order_head_id']);
-
-        if (!$delivery) {
-            return back()
-                ->withErrors(['delivery_head_id' => 'DO tidak ditemukan.'])
-                ->withInput();
-        }
-
-        $normalizedDetails = $this->normalizeDetailsFromDelivery(
-            (int) $validated['delivery_head_id'],
-            $validated['details']
-        );
-
-        if (empty($normalizedDetails)) {
-            throw ValidationException::withMessages([
-                'delivery_head_id' => ['Delivery Order tidak memiliki detail barang untuk Load Barang.'],
-            ]);
-        }
-
-        DB::transaction(function () use ($validated, $delivery, $normalizedDetails): void {
-            $payload = collect($validated)->except('details')->all();
-            if (Schema::hasColumn('load_barang_head', 'sales_order_head_id')) {
-                $payload['sales_order_head_id'] = $delivery->sales_order_head_id;
-            }
-            $payload['doc_no'] = $this->generateDocNo();
-            $payload['status'] = 'draft';
-            $payload['created_by'] = Auth::id();
-            $payload['driver_user_id'] = $this->assignedDriver($payload['mobil_id'] ?? null);
-
-            $warehouseLoad = WarehouseLoad::create($payload);
-            $warehouseLoad->details()->createMany($normalizedDetails);
-            StockMutationSync::syncWarehouseLoad($warehouseLoad->fresh('details'));
-        });
+        $this->saveLoad($request, new WarehouseLoad);
 
         return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil ditambahkan.');
     }
@@ -116,78 +64,116 @@ class WarehouseLoadController extends Controller
 
         return view('warehouse-loads.edit', array_merge([
             'warehouseLoad' => $load_barang_gudang->load('details'),
-        ], $this->formOptions()));
+            'savedDriverName' => BranchData::table('users')->where('id', $load_barang_gudang->driver_user_id)->value('name'),
+        ], $this->formOptions($load_barang_gudang)));
     }
 
     public function update(Request $request, WarehouseLoad $load_barang_gudang): RedirectResponse
     {
         TransactionEditLock::ensureEditable($load_barang_gudang->status);
 
-        $validated = $request->validate([
-            'delivery_head_id' => [
-                'required',
-                Rule::exists('delivery_head', 'id')
-                    ->where(fn ($query) => $query->where('status', 'delivered')->whereNull('deleted_at')),
-            ],
-            'gudang_id' => ['required', 'exists:gudang,id'],
-            'mobil_id' => ['nullable', 'exists:mobil,id'],
-            'doc_no' => ['required', 'string', 'max:100', Rule::unique('load_barang_head', 'doc_no')->ignore($load_barang_gudang->id)],
-            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
-            'details' => ['required', 'array', 'min:1'],
-            'details.*.barang_id' => ['required', 'exists:barang,id'],
-            'details.*.qty' => ['required', 'numeric', 'min:0'],
-        ]);
-
-        $this->ensureLoadingWarehouse((int) $validated['gudang_id']);
-
-        $delivery = BranchData::table('delivery_head')
-            ->where('id', $validated['delivery_head_id'])
-            ->where('status', 'delivered')
-            ->whereNull('deleted_at')
-            ->first(['id', 'sales_order_head_id']);
-
-        if (!$delivery) {
-            return back()
-                ->withErrors(['delivery_head_id' => 'DO tidak ditemukan.'])
-                ->withInput();
-        }
-
-        $normalizedDetails = $this->normalizeDetailsFromDelivery(
-            (int) $validated['delivery_head_id'],
-            $validated['details']
-        );
-
-        if (empty($normalizedDetails)) {
-            throw ValidationException::withMessages([
-                'delivery_head_id' => ['Delivery Order tidak memiliki detail barang untuk Load Barang.'],
-            ]);
-        }
-
-        DB::transaction(function () use ($validated, $delivery, $load_barang_gudang, $normalizedDetails): void {
-            $load_barang_gudang = WarehouseLoad::query()->lockForUpdate()->findOrFail($load_barang_gudang->getKey());
-            TransactionEditLock::ensureEditable($load_barang_gudang->status);
-
-            $payload = collect($validated)->except('details')->all();
-            if (array_key_exists('mobil_id', $payload)
-                && ((int) $payload['mobil_id'] !== (int) $load_barang_gudang->mobil_id || $load_barang_gudang->driver_user_id === null)) {
-                $payload['driver_user_id'] = $this->assignedDriver($payload['mobil_id']);
-            }
-            if (Schema::hasColumn('load_barang_head', 'sales_order_head_id')) {
-                $payload['sales_order_head_id'] = $delivery->sales_order_head_id;
-            }
-
-            $load_barang_gudang->update($payload);
-            $load_barang_gudang->details()->delete();
-            $load_barang_gudang->details()->createMany($normalizedDetails);
-
-            if ($validated['status'] === 'loaded') {
-                $this->markDeliveriesAsPosted([$validated['delivery_head_id']]);
-            }
-
-            StockMutationSync::syncWarehouseLoad($load_barang_gudang->fresh('details'));
-        });
+        $this->saveLoad($request, $load_barang_gudang);
 
         return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil diubah.');
+    }
+
+    private function saveLoad(Request $request, WarehouseLoad $load): void
+    {
+        // Older forms posted a single DO without repeating its ID on each line.
+        if ($request->missing('delivery_ids') && $request->filled('delivery_head_id')) {
+            $request->merge(['delivery_ids' => [$request->input('delivery_head_id')]]);
+        }
+        $data = $request->validate([
+            'delivery_ids' => ['required', 'array', 'min:1'],
+            'delivery_ids.*' => ['required', 'integer', 'distinct'],
+            'gudang_id' => ['required', 'exists:gudang,id'],
+            'mobil_id' => ['nullable', 'exists:mobil,id'],
+            'tanggal_keberangkatan' => [!$load->exists || $load->tanggal_keberangkatan ? 'required' : 'nullable', 'date_format:Y-m-d'],
+            'doc_no' => $load->exists ? ['required', 'string', 'max:100', Rule::unique('load_barang_head')->ignore($load->id)] : ['exclude'],
+            'status' => ['required', Rule::in(['draft', 'pending', 'loaded', 'cancelled', 'post'])],
+            'details' => ['required', 'array', 'min:1'],
+            'details.*.delivery_head_id' => ['sometimes', 'required', 'integer'],
+            'details.*.barang_id' => ['required', 'integer'],
+            'details.*.qty' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
+        ]);
+        $this->ensureLoadingWarehouse((int) $data['gudang_id']);
+
+        DB::transaction(function () use ($load, $data) {
+            if ($load->exists) {
+                $load = WarehouseLoad::query()->lockForUpdate()->findOrFail($load->id);
+                TransactionEditLock::ensureEditable($load->status);
+            }
+            $ids = array_map('intval', $data['delivery_ids']);
+            $sources = BranchData::table('delivery_head')->whereIn('id', $ids)->whereNull('deleted_at')
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $current = $load->exists ? $load->sourceDeliveries()->pluck('id')->all() : [];
+            foreach ($ids as $id) {
+                $source = $sources->get($id);
+                if (!$source || ($source->status !== 'delivered' && !in_array($id, $current))) {
+                    throw ValidationException::withMessages(['delivery_ids' => 'Pilih DO tersedia dari cabang ini.']);
+                }
+            }
+            $this->ensureAvailable($ids, $load);
+            $lines = $this->loadLines($ids, $data['details']);
+            $payload = collect($data)->except(['delivery_ids', 'details'])->all();
+            // Keep the original reference for integrations that read single-DO loads.
+            $payload['delivery_head_id'] = $ids[0];
+            if (Schema::hasColumn('load_barang_head', 'sales_order_head_id')) {
+                $payload['sales_order_head_id'] = $sources[$ids[0]]->sales_order_head_id;
+            }
+            if (!$load->exists || (array_key_exists('mobil_id', $payload)
+                && ((int) $payload['mobil_id'] !== (int) $load->mobil_id || !$load->driver_user_id))) {
+                $payload['driver_user_id'] = $this->assignedDriver($payload['mobil_id'] ?? null);
+            }
+            if (!$load->exists) {
+                $payload['doc_no'] = $this->generateDocNo();
+                $payload['status'] = 'draft';
+                $payload['created_by'] = Auth::id();
+            }
+            $load->fill($payload)->save();
+            $load->deliveries()->sync($ids);
+            $load->details()->delete();
+            $load->details()->createMany($lines);
+            if ($load->status === 'loaded') {
+                $this->markDeliveriesAsPosted($ids);
+            }
+            StockMutationSync::syncWarehouseLoad($load->fresh('details'));
+        }, 3);
+    }
+
+    private function ensureAvailable(array $ids, WarehouseLoad $load): void
+    {
+        $occupied = WarehouseLoad::query()->when($load->exists, fn ($q) => $q->whereKeyNot($load->id))
+            ->where('status', '!=', 'cancelled')
+            ->where(fn ($q) => $q->whereIn('delivery_head_id', $ids)
+                ->orWhereHas('deliveries', fn ($do) => $do->whereIn('delivery_head.id', $ids)))
+            ->lockForUpdate()->first();
+        if ($occupied) {
+            throw ValidationException::withMessages(['delivery_ids' => 'DO sudah digunakan pada Load Barang '.$occupied->doc_no.'.']);
+        }
+    }
+
+    private function loadLines(array $ids, array $inputs): array
+    {
+        $limits = DB::table('delivery_detail')->whereIn('delivery_head_id', $ids)
+            ->select('delivery_head_id', 'barang_id', DB::raw('SUM(qty) as qty'))
+            ->groupBy('delivery_head_id', 'barang_id')->get()->groupBy('delivery_head_id');
+        $lines = [];
+        $seen = [];
+        foreach ($inputs as $row) {
+            $id = $row['delivery_head_id'] ?? (count($ids) === 1 ? $ids[0] : null);
+            $item = $row['barang_id'];
+            $source = $limits->get($id)?->firstWhere('barang_id', $item);
+            if (!$source || isset($seen[$id][$item]) || (float) $row['qty'] > (float) $source->qty) {
+                throw ValidationException::withMessages(['details' => 'Periksa DO asal, barang, dan jumlah muat. Jumlah tidak boleh melebihi Qty DO.']);
+            }
+            $seen[$id][$item] = true;
+            $lines[] = ['delivery_head_id' => $id, 'barang_id' => $item, 'qty' => $row['qty']];
+        }
+        if (count($seen) !== count($ids) || count($lines) !== $limits->sum(fn ($items) => $items->count())) {
+            throw ValidationException::withMessages(['details' => 'Rincian barang harus lengkap untuk setiap DO yang dipilih.']);
+        }
+        return $lines;
     }
 
     public function destroy(WarehouseLoad $load_barang_gudang): RedirectResponse
@@ -217,11 +203,18 @@ class WarehouseLoadController extends Controller
         DB::transaction(function () use ($validated): void {
             TransactionEditLock::ensureBulkEditable(WarehouseLoad::query(), $validated['ids']);
 
-            $deliveryIds = WarehouseLoad::query()
-                ->whereIn('id', $validated['ids'])
-                ->pluck('delivery_head_id')
-                ->filter()
-                ->all();
+            $deliveryIds = [];
+            foreach (WarehouseLoad::with(['deliveries', 'delivery'])->whereKey($validated['ids'])->get() as $load) {
+                $ids = $load->sourceDeliveries()->pluck('id')->all();
+                if ($validated['status'] !== 'cancelled') {
+                    BranchData::table('delivery_head')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+                    $this->ensureAvailable($ids, $load);
+                    if (array_intersect($ids, $deliveryIds)) {
+                        throw ValidationException::withMessages(['ids' => 'DO yang sama terdapat di beberapa muatan.']);
+                    }
+                }
+                $deliveryIds = array_merge($deliveryIds, $ids);
+            }
 
             WarehouseLoad::query()
                 ->whereIn('id', $validated['ids'])
@@ -246,17 +239,26 @@ class WarehouseLoadController extends Controller
     /**
      * @return array<string, mixed>
      */
-    protected function formOptions(): array
+    protected function formOptions(?WarehouseLoad $load = null): array
     {
+        $current = $load?->sourceDeliveries()->pluck('id')->all() ?? [];
+        $occupied = WarehouseLoad::query()->where('status', '!=', 'cancelled')->when($load, fn ($q) => $q->whereKeyNot($load->id));
         $deliveries = BranchData::table('delivery_head')
             ->leftJoin('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
-            ->where('delivery_head.status', 'delivered')
+            ->leftJoin('salesman', fn ($join) => $join->on('salesman.id', '=', 'sales_order_head.salesman_id')
+                ->on('salesman.cabang_id', '=', 'delivery_head.cabang_id'))
+            ->leftJoin('customer', 'customer.id', '=', 'sales_order_head.customer_id')
+            ->where(fn ($q) => $q->where('delivery_head.status', 'delivered')->orWhereIn('delivery_head.id', $current))
+            ->whereNotIn('delivery_head.id', (clone $occupied)->whereNotNull('delivery_head_id')->select('delivery_head_id'))
+            ->whereNotIn('delivery_head.id', DB::table('load_barang_do')->whereIn('load_barang_head_id', $occupied->select('id'))->select('delivery_head_id'))
             ->whereNull('delivery_head.deleted_at')
             ->select(
                 'delivery_head.id',
                 'delivery_head.doc_no',
                 'delivery_head.status',
-                'sales_order_head.doc_no as sales_order_doc_no'
+                'sales_order_head.doc_no as sales_order_doc_no',
+                'salesman.nama as salesman_name',
+                'customer.nama as customer_name'
             )
             ->orderByDesc('delivery_head.id')
             ->get();
@@ -276,20 +278,6 @@ class WarehouseLoadController extends Controller
                     'barang.nama as barang_nama',
                     'barang.sku as barang_sku',
                 ]);
-        }
-
-        $itemSummaryByDelivery = [];
-        foreach ($deliveryItems as $row) {
-            $deliveryId = (int) $row->delivery_head_id;
-            $itemLabel = trim(($row->barang_nama ?? 'Barang') . (($row->barang_sku ?? '') !== '' ? ' (' . $row->barang_sku . ')' : ''));
-
-            if (!isset($itemSummaryByDelivery[$deliveryId])) {
-                $itemSummaryByDelivery[$deliveryId] = [];
-            }
-
-            if (!in_array($itemLabel, $itemSummaryByDelivery[$deliveryId], true)) {
-                $itemSummaryByDelivery[$deliveryId][] = $itemLabel;
-            }
         }
 
         $deliveryDetailsMap = [];
@@ -313,9 +301,7 @@ class WarehouseLoadController extends Controller
             $deliveryDetailsMap[$deliveryId][$barangId]['qty_do'] += (float) $row->qty;
         }
 
-        $deliveries = $deliveries->map(function ($delivery) use ($itemSummaryByDelivery, $deliveryDetailsMap) {
-            $items = $itemSummaryByDelivery[(int) $delivery->id] ?? [];
-            $delivery->item_summary = empty($items) ? '' : implode(', ', $items);
+        $deliveries = $deliveries->map(function ($delivery) use ($deliveryDetailsMap) {
             $delivery->details_payload = array_values($deliveryDetailsMap[(int) $delivery->id] ?? []);
 
             return $delivery;
@@ -327,7 +313,13 @@ class WarehouseLoadController extends Controller
                 ->where('kode', 'like', 'GDG-LD%')
                 ->orderBy('kode')
                 ->get(['id', 'nama']),
-            'cars' => BranchData::table('mobil')->orderBy('plat_nomor')->get(['id', 'plat_nomor', 'nama']),
+            'cars' => BranchData::table('mobil')
+                ->leftJoin('users', fn ($join) => $join->on('users.id', '=', 'mobil.driver_user_id')
+                    ->on('users.cabang_id', '=', 'mobil.cabang_id')
+                    ->whereIn('users.role_id', DB::table('roles')->select('id')->whereRaw('LOWER(name) = ?', ['driver'])))
+                ->whereNull('mobil.deleted_at')
+                ->orderBy('mobil.plat_nomor')
+                ->get(['mobil.id', 'mobil.plat_nomor', 'mobil.nama', 'users.name as driver_name']),
             'statusOptions' => ['draft', 'pending', 'loaded', 'cancelled', 'post'],
         ];
     }
@@ -367,43 +359,6 @@ class WarehouseLoadController extends Controller
                 'gudang_id' => ['Load Gudang hanya boleh menggunakan gudang loading.'],
             ]);
         }
-    }
-
-    /**
-     * @param array<int, array{barang_id:mixed, qty:mixed}> $details
-     * @return array<int, array{barang_id:int, qty:float}>
-     */
-    private function normalizeDetailsFromDelivery(int $deliveryId, array $details): array
-    {
-        $deliveryDetails = DB::table('delivery_detail')
-            ->where('delivery_head_id', $deliveryId)
-            ->select('barang_id', DB::raw('SUM(qty) as qty_do'))
-            ->groupBy('barang_id')
-            ->get();
-
-        $allowedBarangIds = $deliveryDetails
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        $qtyByBarang = collect($details)
-            ->mapWithKeys(function (array $detail): array {
-                $barangId = (int) ($detail['barang_id'] ?? 0);
-                $qty = (float) ($detail['qty'] ?? 0);
-
-                return [$barangId => $qty];
-            })
-            ->all();
-
-        $normalized = [];
-        foreach ($allowedBarangIds as $barangId) {
-            $normalized[] = [
-                'barang_id' => $barangId,
-                'qty' => (float) ($qtyByBarang[$barangId] ?? 0),
-            ];
-        }
-
-        return $normalized;
     }
 
     private function assignedDriver(int|string|null $carId): ?int

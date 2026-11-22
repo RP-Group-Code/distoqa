@@ -3,6 +3,7 @@
 use App\Http\Controllers\BadStockController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\BranchTransactionController;
+use App\Http\Controllers\MasterImportController;
 use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\ItemTypeController;
 use App\Http\Controllers\MobileWorkspaceController;
 use App\Http\Controllers\JobPositionController;
 use App\Http\Controllers\OtpGateController;
+use App\Http\Middleware\ConfirmTransactionStatus;
 use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PembelianController;
 use App\Http\Controllers\PenjualanController;
@@ -80,6 +82,15 @@ Route::middleware([
                     ->parameters(['sales-order' => 'salesOrder'])->names('sales-orders');
                 Route::resource('customer', CustomerController::class)->only('create', 'store')->names('customers');
             });
+        });
+
+        Route::prefix('administrasi-log-data')->name('master-imports.')->controller(MasterImportController::class)->group(function () {
+            Route::get('import', 'index')->name('index');
+            Route::get('import/{master}/template', 'template')->name('template');
+            Route::post('import/{master}/validasi', 'preview')->name('preview');
+            Route::get('riwayat', 'history')->name('history');
+            Route::get('riwayat/{id}', 'show')->whereNumber('id')->name('show');
+            Route::post('riwayat/{id}/konfirmasi', 'confirm')->whereNumber('id')->name('confirm');
         });
 
         Route::get('transaksi-cabang', [BranchTransactionController::class, 'index'])->name('branch-transactions.index');
@@ -188,21 +199,21 @@ Route::middleware([
             ->name('operations.transactions.print');
 
         Route::post('load-barang-gudang/bulk-status', [WarehouseLoadController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:operations,warehouse')
+            ->middleware(['role.access:operations,warehouse', ConfirmTransactionStatus::class])
             ->name('warehouse-loads.bulk-status');
 
         Route::resource('load-barang-gudang', WarehouseLoadController::class)
-            ->middleware('role.access:operations,warehouse')
+            ->middleware(['role.access:operations,warehouse', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['load-barang-gudang' => 'load_barang_gudang'])
             ->names('warehouse-loads');
 
         Route::post('delivery-order/bulk-status', [DeliveryController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:operations,warehouse')
+            ->middleware(['role.access:operations,warehouse', ConfirmTransactionStatus::class])
             ->name('deliveries.bulk-status');
 
         Route::resource('delivery-order', DeliveryController::class)
-            ->middleware('role.access:operations,warehouse')
+            ->middleware(['role.access:operations,warehouse', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['delivery-order' => 'delivery'])
             ->names('deliveries');
@@ -232,23 +243,23 @@ Route::middleware([
             ->name('transactions.print');
 
         Route::resource('purchase-order', PurchaseOrderController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['purchase-order' => 'purchaseOrder'])
             ->names('purchase-orders');
 
         Route::post('purchase-order/bulk-status', [PurchaseOrderController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->name('purchase-orders.bulk-status');
 
         Route::resource('invoice-pembelian', PurchaseInvoiceController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['invoice-pembelian' => 'purchaseInvoice'])
             ->names('purchase-invoices');
 
         Route::post('invoice-pembelian/bulk-status', [PurchaseInvoiceController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->name('purchase-invoices.bulk-status');
 
         Route::resource('harga-beli', PurchasePriceController::class)
@@ -258,17 +269,17 @@ Route::middleware([
             ->names('purchase-prices');
 
         Route::post('sales-order/bulk-status', [SalesOrderController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->name('sales-orders.bulk-status');
 
         Route::resource('sales-order', SalesOrderController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['sales-order' => 'salesOrder'])
             ->names('sales-orders');
 
         Route::resource('penjualan', PenjualanController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->except(['show', 'create', 'store'])
             ->parameters(['penjualan' => 'penjualan'])
             ->names('penjualans');
@@ -278,11 +289,11 @@ Route::middleware([
             ->name('pembelians.index');
 
         Route::post('sales-invoice/bulk-status', [SalesInvoiceController::class, 'bulkUpdateStatus'])
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->name('sales-invoices.bulk-status');
 
         Route::resource('sales-invoice', SalesInvoiceController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['sales-invoice' => 'salesInvoice'])
             ->names('sales-invoices');

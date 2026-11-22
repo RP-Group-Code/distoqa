@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cabang;
-use App\Models\Car;
 use App\Models\Delivery;
 use App\Models\Pembelian;
 use App\Models\Penjualan;
@@ -39,6 +38,12 @@ class TransactionPrintController extends Controller
             $partyRelation,
         ])->findOrFail($id);
 
+        $isLoad = $type === 'warehouse-loads';
+        $sources = collect();
+        if ($isLoad) {
+            $transaction->load(['deliveries.salesOrder.customer', 'deliveries.salesOrder.salesman:id,nama']);
+            $sources = $transaction->sourceDeliveries()->keyBy('id');
+        }
         $branch = Cabang::find($transaction->cabang_id);
         $isSale = $isOperational || $partyRelation === 'customer';
         $purchaseOrder = match ($type) {
@@ -50,21 +55,16 @@ class TransactionPrintController extends Controller
             'customer' => $transaction->customer,
             'supplier' => $transaction->supplier,
             'salesOrder.customer' => $transaction->salesOrder?->customer,
-            'delivery.salesOrder.customer' => $transaction->delivery?->salesOrder?->customer,
+            'delivery.salesOrder.customer' => null,
             default => $purchaseOrder?->supplier ?? Supplier::find($transaction->supplier_id),
         };
 
         $references = match ($type) {
             'deliveries' => ['Sales Order' => $transaction->salesOrder?->doc_no],
-            'warehouse-loads' => [
-                'Delivery Order' => $transaction->delivery?->doc_no,
-                'Gudang' => $transaction->warehouse?->nama,
-                'Kendaraan' => $transaction->mobil_id ? Car::find($transaction->mobil_id)?->plat_nomor : null,
-            ],
             default => [],
         };
 
-        $lines = $transaction->details->map(function ($detail) use ($isOperational) {
+        $lines = $transaction->details->map(function ($detail) use ($isOperational, $isLoad, $transaction) {
             $quantity = (float) $detail->qty;
             $line = [
                 'code' => $detail->item?->Kdbrg,
@@ -73,6 +73,9 @@ class TransactionPrintController extends Controller
                 'unit' => $detail->item?->satuan1?->nama,
             ];
 
+            if ($isLoad) {
+                $line['delivery_id'] = $detail->delivery_head_id ?? $transaction->delivery_head_id;
+            }
             if ($isOperational) {
                 return $line;
             }
@@ -102,6 +105,9 @@ class TransactionPrintController extends Controller
             'partyLabel' => $isSale ? 'Customer' : 'Supplier',
             'party' => $party,
             'references' => $references,
+            'isLoad' => $isLoad,
+            'sources' => $sources,
+            'lineGroups' => $isLoad ? $lines->groupBy('delivery_id') : collect([$lines]),
             'showAmounts' => ! $isOperational,
             'signatures' => match ($type) {
                 'deliveries' => ['Pengirim', 'Penanggung Jawab', 'Penerima'],

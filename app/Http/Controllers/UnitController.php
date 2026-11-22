@@ -22,14 +22,19 @@ class UnitController extends Controller
         return view('units.create');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('satuan', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
             'jenis_penggunaan' => ['nullable', 'string', 'max:255'],
             'keterangan_standar' => ['nullable', 'string'],
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         Unit::create($validated);
 

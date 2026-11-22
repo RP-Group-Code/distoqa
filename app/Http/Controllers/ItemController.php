@@ -90,7 +90,7 @@ class ItemController extends Controller
     /**
      * Validate request for creating/updating item.
      */
-    protected function validateItem(Request $request, ?int $itemId = null): array
+    public function validateItem(Request $request, ?int $itemId = null): array
     {
         return $request->validate([
             'Kdbrg' => ['nullable', 'string', 'max:100'],

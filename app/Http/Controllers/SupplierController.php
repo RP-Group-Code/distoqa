@@ -22,13 +22,18 @@ class SupplierController extends Controller
         return view('suppliers.create');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('supplier', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         $validated['status'] = 'inactive';
 

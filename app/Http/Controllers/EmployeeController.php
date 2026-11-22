@@ -107,7 +107,7 @@ class EmployeeController extends Controller
         return compact('employee', 'positions', 'users', 'positionRules', 'branches', 'defaultBranch');
     }
 
-    private function validateEmployee(Request $request, ?Employee $employee = null): array
+    public function validateEmployee(Request $request, ?Employee $employee = null): array
     {
         $validated = $request->validate([
             'nip' => ['required', 'string', 'max:100', Rule::unique('pegawai', 'nip')->ignore($employee?->id)],

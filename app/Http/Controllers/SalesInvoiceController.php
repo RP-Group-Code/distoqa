@@ -227,26 +227,13 @@ class SalesInvoiceController extends Controller
 
         $validated['details'] = $this->normalizeDetailsFromWarehouseLoad(
             (int) $validated['load_barang_head_id'],
+            (int) $validated['customer_id'],
             $validated['details']
         );
         $validated['details'] = $this->applySalesPriceAmounts(
             (int) $validated['customer_id'],
             $validated['details']
         );
-
-        $sourceCustomerId = BranchData::table('load_barang_head')
-            ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
-            ->join('sales_order_head', 'sales_order_head.id', '=', 'delivery_head.sales_order_head_id')
-            ->where('load_barang_head.id', $validated['load_barang_head_id'])
-            ->where('load_barang_head.status', 'loaded')
-            ->whereNull('load_barang_head.deleted_at')
-            ->value('sales_order_head.customer_id');
-
-        if ((int) $sourceCustomerId !== (int) $validated['customer_id']) {
-            throw ValidationException::withMessages([
-                'customer_id' => ['Customer harus sama dengan customer pada Load Gudang yang dipilih.'],
-            ]);
-        }
 
         if (empty($validated['details'])) {
             throw ValidationException::withMessages([
@@ -268,6 +255,7 @@ class SalesInvoiceController extends Controller
                 ->where('status', 'loaded')
                 ->with([
                     'delivery.salesOrder:id,doc_no,customer_id',
+                    'deliveries.salesOrder:id,doc_no,customer_id',
                     'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
                 ])
                 ->orderByDesc('id')
@@ -304,13 +292,16 @@ class SalesInvoiceController extends Controller
         SalesInvoice::query()
             ->with([
                 'warehouseLoad.delivery.salesOrder:id,customer_id',
+                'warehouseLoad.deliveries.salesOrder:id,customer_id',
                 'details:id,sales_invoice_head_id,barang_id,qty,dpp,ppn,disc',
             ])
             ->whereIn('id', $ids)
             ->whereIn('payment_status', ['paid', 'partial_paid'])
             ->get()
             ->each(function (SalesInvoice $salesInvoice): void {
-                $salesOrderId = $salesInvoice->warehouseLoad?->delivery?->salesOrder?->id;
+                $orders = $salesInvoice->warehouseLoad?->sourceDeliveries()->pluck('salesOrder')->filter()
+                    ->where('customer_id', $salesInvoice->customer_id)->unique('id');
+                $salesOrderId = $orders?->count() === 1 ? $orders->first()->id : null;
 
                 $payload = [
                     'customer_id' => $salesInvoice->customer_id,
@@ -365,44 +356,39 @@ class SalesInvoiceController extends Controller
             return;
         }
 
-        WarehouseLoad::query()
-            ->whereIn('id', $ids)
-            ->update(['status' => 'post']);
+        foreach (WarehouseLoad::with(['delivery.salesOrder', 'deliveries.salesOrder'])->whereKey($ids)->lockForUpdate()->get() as $load) {
+            $customers = $load->sourceDeliveries()->pluck('salesOrder.customer_id')->filter()->unique();
+            $paidCustomers = $load->salesInvoices()->where('payment_status', 'paid')->pluck('customer_id');
+            if ($customers->isNotEmpty() && $customers->diff($paidCustomers)->isEmpty()) {
+                $load->update(['status' => 'post']);
+            }
+        }
     }
 
     /**
      * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
      * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
      */
-    private function normalizeDetailsFromWarehouseLoad(int $warehouseLoadId, array $details): array
+    private function normalizeDetailsFromWarehouseLoad(int $warehouseLoadId, int $customerId, array $details): array
     {
-        $loadDetails = DB::table('load_barang_detail')
-            ->where('load_barang_head_id', $warehouseLoadId)
-            ->select('barang_id', DB::raw('SUM(qty) as qty_load'))
-            ->groupBy('barang_id')
-            ->get();
-
-        $allowedBarangIds = $loadDetails
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        $inputByBarang = collect($details)
-            ->keyBy(fn (array $detail) => (int) ($detail['barang_id'] ?? 0));
-
-        $normalized = [];
-        foreach ($allowedBarangIds as $barangId) {
-            $detail = $inputByBarang->get($barangId, []);
-            $normalized[] = [
-                'barang_id' => $barangId,
-                'qty' => (float) ($detail['qty'] ?? 0),
-                'dpp' => (float) ($detail['dpp'] ?? 0),
-                'ppn' => (float) ($detail['ppn'] ?? 11),
-                'disc' => (float) ($detail['disc'] ?? 0),
-            ];
+        $limits = BranchData::table('load_barang_head')
+            ->join('load_barang_detail as line', 'line.load_barang_head_id', '=', 'load_barang_head.id')
+            ->join('delivery_head as d', 'd.id', '=', DB::raw('COALESCE(line.delivery_head_id, load_barang_head.delivery_head_id)'))
+            ->join('sales_order_head as so', 'so.id', '=', 'd.sales_order_head_id')
+            ->where('load_barang_head.id', $warehouseLoadId)->where('so.customer_id', $customerId)
+            ->groupBy('line.barang_id')->selectRaw('line.barang_id, SUM(line.qty) as loaded')->pluck('loaded', 'barang_id');
+        if ($limits->isEmpty()) {
+            throw ValidationException::withMessages(['customer_id' => 'Customer tidak memiliki muatan pada Load Gudang ini.']);
         }
-
-        return $normalized;
+        $used = [];
+        foreach ($details as $row) {
+            $item = $row['barang_id'];
+            $used[$item] = ($used[$item] ?? 0) + (float) $row['qty'];
+            if (!$limits->has($item) || round($used[$item], 2) > (float) $limits[$item]) {
+                throw ValidationException::withMessages(['details' => 'Barang atau jumlah melebihi muatan untuk customer yang dipilih.']);
+            }
+        }
+        return $details;
     }
 
     /**

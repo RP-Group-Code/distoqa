@@ -75,7 +75,7 @@ class CustomerController extends Controller
         }
     }
 
-    protected function validateCustomer(Request $request, ?Customer $customer = null): array
+    public function validateCustomer(Request $request, ?Customer $customer = null): array
     {
         return $request->validate([
             'group_customer_id' => ['required', 'exists:group_customer,id'],

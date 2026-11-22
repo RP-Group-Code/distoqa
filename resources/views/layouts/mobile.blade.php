@@ -82,7 +82,7 @@
             <a class="mobile-brand" href="{{ route('mobile.dashboard') }}">DistoQA</a>
             <div class="mobile-account">
                 <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
-                <p>Username {{ $fieldUser->username }}@if (filled($fieldUser->employee?->nip)) · NIP {{ $fieldUser->employee->nip }}@endif</p>
+                <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
             </div>
         </div>
     </header>

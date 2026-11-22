@@ -57,7 +57,7 @@
                                         <input type="checkbox" name="ids[]" value="{{ $warehouseLoad->id }}" form="warehouse-load-bulk-status-form" @disabled($editLocked) @unless($editLocked) data-row-check @endunless class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500">
                                     </td>
                                     <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $warehouseLoad->doc_no }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->delivery_doc_no ?: '-' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->deliveries->pluck('doc_no')->implode(', ') ?: ($warehouseLoad->delivery_doc_no ?: '-') }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->gudang_nama ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $warehouseLoad->mobil_plat_nomor ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ strtoupper($warehouseLoad->status) }}</td>

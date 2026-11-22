@@ -22,12 +22,17 @@ class GroupCustomerController extends Controller
         return view('group-customers.create');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('group_customer', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         GroupCustomer::create($validated);
 

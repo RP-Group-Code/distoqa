@@ -4,8 +4,26 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title }} {{ $transaction->doc_no }}</title>
+    @php
+        $approvalNotice = '!! Hasil cetak harus ditandatangani sekurang-kurangnya oleh penanggung jawab sebagai tanda pengesahan data.';
+        $liabilityNotice = 'Segala bentuk kesalahan, kecurangan, dan kerugian ditanggung oleh penanda tangan.';
+    @endphp
     <style>
-        @page { size: A5 landscape; margin: 10mm 12mm; }
+        @page {
+            size: A5 landscape;
+            margin: 10mm 12mm 18mm;
+            @bottom-center {
+                content: "{{ $approvalNotice }}\a{{ $liabilityNotice }}";
+                white-space: pre-line;
+                font: 8pt/1.35 Arial, sans-serif;
+                width: 100%;
+                text-align: left;
+                vertical-align: top;
+                padding-top: 2mm;
+            }
+            @bottom-left { content: none; }
+            @bottom-right { content: none; }
+        }
         * { box-sizing: border-box; }
         body { margin: 0; color: #111; font: 10pt/1.4 Arial, sans-serif; }
         h1, h2, p, dl, dd { margin: 0; }
@@ -43,6 +61,7 @@
         .items thead { display: table-header-group; border-block: 1px dashed; }
         .items th, .items td { padding: 1mm 1.5mm; vertical-align: top; }
         .items tr { break-inside: avoid; }
+        .delivery-heading { border-top: 1px dashed; break-after: avoid; }
         .item-name { overflow-wrap: anywhere; }
         .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .empty { text-align: center; }
@@ -54,8 +73,13 @@
         .totals th, .totals td { padding: 0.5mm 1mm; }
         .total { border-top: 1px dashed; font-weight: 700; }
         .print-toolbar { display: none; }
+        .print-warning { margin-top: 5mm; padding-top: 1.5mm; border-top: 1px solid; font-size: 8pt; line-height: 1.35; }
         @media print {
             .watermark { position: fixed; font-size: 70pt; }
+            .print-warning { display: none; }
+            .document-header { margin-bottom: 2mm; }
+            .items th, .items td { padding-block: .55mm; }
+            .signature-line { margin-top: 12mm; }
         }
         @media screen {
             body { padding: 16px; background: #eef0f3; }
@@ -88,7 +112,12 @@
                 @if ($branch)
                     <p>{{ $branch->nama }} ({{ $branch->kode }})</p>
                 @endif
-                @if ($party)
+                @if ($isLoad)
+                    <div class="party">
+                        <p><strong>No. Kendaraan</strong> {{ $transaction->car?->plat_nomor ?? '—' }}</p>
+                        <p><strong>Gudang</strong> {{ $transaction->warehouse?->nama ?? '—' }}</p>
+                    </div>
+                @elseif ($party)
                     <div class="party">
                         <p><strong>{{ $partyLabel }}</strong> {{ $party->nama }}</p>
                         @if ($party->alamat)
@@ -137,8 +166,15 @@
                     @endif
                 </tr>
             </thead>
+            @foreach ($lineGroups as $deliveryId => $group)
             <tbody>
-                @forelse ($lines as $line)
+                @if ($isLoad)
+                    @php($source = $sources->get($deliveryId))
+                    <tr class="delivery-heading">
+                        <th colspan="3" scope="rowgroup">{{ $source?->doc_no ?? 'DO belum tercatat' }} — {{ $source?->salesOrder?->customer?->nama ?? 'Customer belum tercatat' }} — {{ $source?->salesOrder?->salesman?->nama ?? 'Salesman belum ditetapkan' }}</th>
+                    </tr>
+                @endif
+                @foreach ($group as $line)
                     <tr>
                         <td>{{ $loop->iteration }}</td>
                         <td class="item-name">{{ filled($line['code']) ? $line['code'].' - ' : '' }}{{ $line['name'] }}</td>
@@ -149,10 +185,12 @@
                             <td class="number">{{ $money($line['subtotal']) }}</td>
                         @endif
                     </tr>
-                @empty
-                    <tr><td colspan="{{ $showAmounts ? 6 : 3 }}" class="empty">Belum ada detail barang.</td></tr>
-                @endforelse
+                @endforeach
             </tbody>
+            @endforeach
+            @if ($lines->isEmpty())
+                <tbody><tr><td colspan="{{ $showAmounts ? 6 : 3 }}" class="empty">Belum ada detail barang.</td></tr></tbody>
+            @endif
         </table>
 
         <footer class="document-footer">
@@ -175,6 +213,10 @@
                 </table>
             @endif
         </footer>
+        <aside class="print-warning" aria-label="Peringatan pengesahan">
+            <p><strong>{{ $approvalNotice }}</strong></p>
+            <p>{{ $liabilityNotice }}</p>
+        </aside>
     </main>
 </body>
 </html>

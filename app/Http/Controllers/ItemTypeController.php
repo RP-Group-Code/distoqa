@@ -22,12 +22,17 @@ class ItemTypeController extends Controller
         return view('item-types.create');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function validateCreation(Request $request): array
     {
-        $validated = $request->validate([
+        return $request->validate([
             'kode' => ['required', 'string', 'max:100', Rule::unique('jenis_barang', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $this->validateCreation($request);
 
         ItemType::create($validated);
 

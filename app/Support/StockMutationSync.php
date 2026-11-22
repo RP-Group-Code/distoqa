@@ -402,8 +402,8 @@ class StockMutationSync
     public static function loadedQuantitiesBySalesOrder(int $salesOrderId)
     {
         return BranchData::table('load_barang_head')
-            ->join('delivery_head', 'delivery_head.id', '=', 'load_barang_head.delivery_head_id')
             ->join('load_barang_detail', 'load_barang_detail.load_barang_head_id', '=', 'load_barang_head.id')
+            ->join('delivery_head', 'delivery_head.id', '=', DB::raw('COALESCE(load_barang_detail.delivery_head_id, load_barang_head.delivery_head_id)'))
             ->where('delivery_head.sales_order_head_id', $salesOrderId)
             ->whereIn('load_barang_head.status', ['loaded', 'post'])
             ->whereNull('load_barang_head.deleted_at')

@@ -41,6 +41,11 @@ class SalesOrder extends Model
         return $this->belongsTo(Customer::class, 'customer_id');
     }
 
+    public function salesman(): BelongsTo
+    {
+        return $this->belongsTo(Salesman::class)->withTrashed();
+    }
+
     public function details(): HasMany
     {
         return $this->hasMany(SalesOrderItem::class, 'sales_order_head_id');

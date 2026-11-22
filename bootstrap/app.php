@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\UseBranchContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->dontFlash(['transaction_otp']);
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
             if ($response->getStatusCode() < 400 || $request->expectsJson() || $request->is('api/*')
                 || ! str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {

@@ -12,6 +12,7 @@ class WarehouseLoadDetail extends Model
     protected $fillable = [
         'load_barang_head_id',
         'barang_id',
+        'delivery_head_id',
         'qty',
     ];
 

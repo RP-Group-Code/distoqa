@@ -71,10 +71,22 @@ class MobileWorkspaceController extends Controller
     private function loads(Request $request, bool $isSalesman): Builder
     {
         $user = $request->user();
-        $query = WarehouseLoad::query()->with(['delivery.salesOrder.customer', 'warehouse', 'car', 'details.item.satuan1'])->latest('id');
+        $query = WarehouseLoad::query()->with(['warehouse', 'car'])->latest('id');
+        if (!$isSalesman) {
+            return $query->with(['deliveries.salesOrder.customer', 'delivery.salesOrder.customer', 'details.item.satuan1'])
+                ->where('driver_user_id', $user->id);
+        }
 
-        return $isSalesman
-            ? $query->whereHas('delivery.salesOrder', fn (Builder $orders) => MobileWorkspace::restrictSalesOrders($orders, $user))
-            : $query->where('driver_user_id', $user->id);
+        $ownOrders = MobileWorkspace::salesOrders($user)->select('sales_order_head.id');
+        $ownDeliveries = \App\Models\Delivery::query()->whereIn('sales_order_head_id', $ownOrders)->select('delivery_head.id');
+        return $query->where(fn ($q) => $q->whereIn('load_barang_head.delivery_head_id', $ownDeliveries)
+                ->orWhereHas('deliveries', fn ($do) => $do->whereIn('delivery_head.id', $ownDeliveries)))
+            ->with([
+                'delivery' => fn ($do) => $do->whereIn('delivery_head.id', $ownDeliveries)->with('salesOrder.customer'),
+                'deliveries' => fn ($do) => $do->whereIn('delivery_head.id', $ownDeliveries)->with('salesOrder.customer'),
+                'details' => fn ($lines) => $lines->where(fn ($q) => $q->whereIn('delivery_head_id', $ownDeliveries)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('delivery_head_id')->whereHas('warehouseLoad',
+                        fn ($head) => $head->whereIn('delivery_head_id', $ownDeliveries))))->with('item.satuan1'),
+            ]);
     }
 }
