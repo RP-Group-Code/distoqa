@@ -10,13 +10,14 @@
                 $breakdown = $detailQtyBreakdowns[$detail->id] ?? [];
 
                 return [
+                    'detail_id' => $detail->id,
                     'barang_id' => $detail->barang_id,
                     'qty' => $detail->qty,
                     'qty_level1' => $breakdown['qty_level1'] ?? 0,
                     'qty_level2' => $breakdown['qty_level2'] ?? 0,
                     'qty_level3' => $breakdown['qty_level3'] ?? 0,
                     'qty_level4' => $breakdown['qty_level4'] ?? 0,
-                    'unit_price' => (float) $detail->qty > 0 ? round(((float) $detail->dpp / (float) $detail->qty), 2) : 0,
+                    'unit_price' => $detail->savedUnitPrice(),
                     'dpp' => $detail->dpp,
                     'ppn' => $detail->ppn,
                     'disc' => $detail->disc,
@@ -151,6 +152,7 @@
                     @else
                     <tr>
                         <td class="px-3 py-2 align-top" data-mobile-label="Barang">
+                            <input type="hidden" name="details[{{ $index }}][detail_id]" data-field="detail_id" value="{{ $detail['detail_id'] ?? '' }}">
                             <select name="details[{{ $index }}][barang_id]" data-field="barang_id" class="js-tom-select barang-select block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500" data-placeholder="Pilih barang" required>
                                 <option value="">Pilih barang</option>
                                 @foreach ($items as $item)
@@ -312,6 +314,8 @@
             const template = document.getElementById('detail-row-template');
             const customerSelect = document.getElementById('customer_id');
             const salesPrices = @json($salesPrices);
+            const lockedPrices = @js($lockedPriceRows);
+            const savedCustomer = @js($salesOrder->customer_id ?? null);
             const mobile = @js($mobile);
             const mobileItemUnits = @js($mobileItemUnits);
             const availableStock = @js($availableStock);
@@ -323,15 +327,6 @@
             }
 
             window.initTomSelectIn?.(document);
-
-            const today = (() => {
-                const now = new Date();
-                const year = now.getFullYear();
-                const month = String(now.getMonth() + 1).padStart(2, '0');
-                const day = String(now.getDate()).padStart(2, '0');
-
-                return `${year}-${month}-${day}`;
-            })();
 
             const formatNumber = (value) => new Intl.NumberFormat('id-ID', {
                 minimumFractionDigits: 2,
@@ -384,48 +379,16 @@
                 };
             };
 
-            const isActivePrice = (price) => {
-                if (price.berlaku_mulai && price.berlaku_mulai > today) {
-                    return false;
+            const pickPriceRecord = (row, barangId, groupCustomerId) => {
+                if (savedCustomer && String(savedCustomer) === customerSelect.value) {
+                    const detailId = row.querySelector('[data-field="detail_id"]')?.value;
+                    const matches = lockedPrices.filter(line => String(line.barang_id) === String(barangId));
+                    const saved = matches.find(line => String(line.id) === detailId) || matches.at(-1);
+                    if (saved) return saved;
                 }
 
-                if (price.berlaku_sampai && price.berlaku_sampai < today) {
-                    return false;
-                }
-
-                return true;
-            };
-
-            const sortByLatest = (a, b) => {
-                const aStart = a.berlaku_mulai || '0000-00-00';
-                const bStart = b.berlaku_mulai || '0000-00-00';
-
-                if (aStart !== bStart) {
-                    return bStart.localeCompare(aStart);
-                }
-
-                return Number(b.id || 0) - Number(a.id || 0);
-            };
-
-            const pickPriceRecord = (barangId, groupCustomerId) => {
-                if (!barangId || !groupCustomerId) {
-                    return null;
-                }
-
-                const candidates = salesPrices
-                    .filter((price) =>
-                        String(price.barang_id) === String(barangId) &&
-                        String(price.gorup_customer_id ?? '') === String(groupCustomerId)
-                    );
-
-                if (!candidates.length) {
-                    return null;
-                }
-
-                const activeCandidates = candidates.filter((price) => isActivePrice(price));
-                const selectedPool = activeCandidates.length || mobile ? activeCandidates : candidates;
-                const selected = [...selectedPool].sort(sortByLatest)[0];
-                return selected || null;
+                return salesPrices.find(price => String(price.barang_id) === String(barangId)
+                    && String(price.gorup_customer_id) === String(groupCustomerId));
             };
 
             const reindexRows = () => {
@@ -452,7 +415,7 @@
 
                     const baseLabel = option.dataset.baseLabel || option.textContent;
                     if (!mobile) {
-                        const priceRecord = pickPriceRecord(option.value, groupCustomerId);
+                        const priceRecord = pickPriceRecord(row, option.value, groupCustomerId);
                         option.textContent = `${baseLabel} | ${priceRecord ? formatNumber(Number(priceRecord.harga || 0)) : '-'}`;
                     }
                 });
@@ -469,7 +432,7 @@
             const syncRowPrice = (row) => {
                 const barangId = row.querySelector('.barang-select')?.value;
                 const groupCustomerId = getSelectedGroupCustomer().id;
-                const priceRecord = pickPriceRecord(barangId, groupCustomerId);
+                const priceRecord = pickPriceRecord(row, barangId, groupCustomerId);
                 const unitInput = row.querySelector('.unit-price-input');
 
                 if (unitInput) {

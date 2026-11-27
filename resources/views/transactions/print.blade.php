@@ -177,7 +177,7 @@
                 @foreach ($group as $line)
                     <tr>
                         <td>{{ $loop->iteration }}</td>
-                        <td class="item-name">{{ filled($line['code']) ? $line['code'].' - ' : '' }}{{ $line['name'] }}</td>
+                        <td class="item-name">{{ filled($line['code']) ? $line['code'].' - ' : '' }}{{ $line['name'] }} @if (!empty($line['source_so']))<small>({{ $line['source_so'] }})</small>@endif</td>
                         <td class="number">{{ $quantity($line['quantity']) }} {{ $line['unit'] }}</td>
                         @if ($showAmounts)
                             <td class="number">{{ $money($line['price']) }}</td>

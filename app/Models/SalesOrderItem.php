@@ -14,6 +14,7 @@ class SalesOrderItem extends Model
         'barang_id',
         'qty',
         'dpp',
+        'unit_price',
         'ppn',
         'disc',
         'total',
@@ -23,11 +24,21 @@ class SalesOrderItem extends Model
     {
         return [
             'qty' => 'decimal:2',
+            'unit_price' => 'decimal:2',
             'dpp' => 'decimal:2',
             'ppn' => 'decimal:2',
             'disc' => 'decimal:2',
             'total' => 'decimal:2',
         ];
+    }
+
+    public function savedUnitPrice(): float
+    {
+        if ($this->unit_price !== null) {
+            return (float) $this->unit_price;
+        }
+
+        return $this->qty > 0 ? round($this->dpp / $this->qty, 2) : 0;
     }
 
     protected static function booted(): void

@@ -69,6 +69,8 @@ class BranchIsolationTest extends TestCase
         (require database_path('migrations/2026_11_22_000001_add_driver_assignments.php'))->up();
         (require database_path('migrations/2026_11_22_000002_add_departure_date_to_warehouse_loads.php'))->up();
         (require database_path('migrations/2026_11_22_000003_add_delivery_sources_to_warehouse_loads.php'))->up();
+        (require database_path('migrations/2026_11_27_000001_add_unit_price_to_sales_order_detail.php'))->up();
+        (require database_path('migrations/2026_11_27_000002_link_invoice_and_sale_lines_to_so_prices.php'))->up();
         $this->withoutMiddleware(EnsureTwoFactorEnabled::class);
         $this->withoutVite();
     }
@@ -394,8 +396,9 @@ class BranchIsolationTest extends TestCase
             $rep = DB::table('salesman')->insertGetId($branch + ['kode' => 'REP-'.$qty, 'nama' => 'Salesman '.$qty,
                 'user_id' => $qty === 5 ? $salesman->id : null]);
             $orders[] = $order = DB::table('sales_order_head')->insertGetId($branch + [
-                'salesman_id' => $rep, 'customer_id' => $customer, 'doc_no' => 'SO-'.$qty, 'created_by' => $qty === 5 ? $salesman->id : $operator->id,
+                'salesman_id' => $rep, 'customer_id' => $customer, 'status' => 'post', 'doc_no' => 'SO-'.$qty, 'created_by' => $qty === 5 ? $salesman->id : $operator->id,
             ]);
+            DB::table('sales_order_detail')->insert(['sales_order_head_id' => $order, 'barang_id' => $item, 'qty' => $qty, 'unit_price' => 100, 'dpp' => 100 * $qty]);
             $deliveries[] = $delivery = DB::table('delivery_head')->insertGetId($branch + [
                 'sales_order_head_id' => $order, 'doc_no' => 'DO-'.$qty, 'status' => 'delivered',
             ]);
@@ -502,6 +505,7 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('sales_order_detail', ['sales_order_head_id' => $order->id, 'qty' => 12, 'dpp' => 90000, 'disc' => 5, 'ppn' => 12, 'total' => 95760]);
         $detail = DB::table('sales_order_detail')->where('sales_order_head_id', $order->id);
         $payload['details'][0]['detail_id'] = $detail->value('id');
+        DB::table('harga_jual')->where('barang_id', $item)->update(['harga' => 8000]);
         $detail->update(['ppn' => 0]);
         $this->get(route('mobile.sales-orders.edit', $order->id))->assertOk()
             ->assertSee('mobile-order-summary')->assertSeeText(['No. Dokumen', $order->doc_no, 'Draft'])
@@ -593,6 +597,70 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('load_barang_head', ['id' => $load->id, 'tanggal_keberangkatan' => '2026-11-24', 'mobil_id' => $secondCar, 'driver_user_id' => $replacement->id]);
         $this->actingAs($replacement)->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
         $this->actingAs($driver)->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
+    }
+
+    public function test_invoice_and_final_note_keep_two_so_prices_for_one_sku_and_customer(): void
+    {
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $branch = ['cabang_id' => $this->palembang];
+        $group = DB::table('group_customer')->insertGetId($branch + ['kode' => 'MT', 'nama' => 'MT']);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'C', 'nama' => 'Toko', 'group_customer_id' => $group]);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'X', 'nama' => 'Produk']);
+        $warehouse = DB::table('gudang')->insertGetId($branch + ['kode' => 'TEST', 'nama' => 'Gudang']);
+        DB::table('harga_jual')->insert($branch + ['barang_id' => $item, 'gorup_customer_id' => $group, 'harga' => 150000]);
+        $lines = [];
+        foreach ([5 => 100000, 3 => 110000] as $qty => $price) {
+            $order = DB::table('sales_order_head')->insertGetId($branch + ['customer_id' => $customer, 'doc_no' => 'SO-'.$qty, 'status' => 'post']);
+            $source = DB::table('sales_order_detail')->insertGetId(['sales_order_head_id' => $order, 'barang_id' => $item,
+                'qty' => $qty, 'dpp' => $qty * $price, 'unit_price' => $price, 'disc' => 2, 'ppn' => 11]);
+            $delivery = DB::table('delivery_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'doc_no' => 'DO-'.$qty]);
+            $load ??= DB::table('load_barang_head')->insertGetId($branch + ['sales_order_head_id' => $order,
+                'delivery_head_id' => $delivery, 'gudang_id' => $warehouse, 'doc_no' => 'LD', 'status' => 'loaded']);
+            DB::table('load_barang_do')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery]);
+            DB::table('load_barang_detail')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => $qty]);
+            $lines[] = ['sales_order_detail_id' => $source, 'barang_id' => $item, 'qty' => $qty, 'dpp' => 1, 'disc' => 99, 'ppn' => 0];
+        }
+        $payload = ['customer_id' => $customer, 'load_barang_head_id' => $load, 'payment_status' => 'draft', 'details' => $lines];
+        $ambiguous = $payload;
+        unset($ambiguous['details'][0]['sales_order_detail_id']);
+        $this->post(route('sales-invoices.store'), $ambiguous)->assertSessionHasErrors('details');
+        $this->post(route('sales-invoices.store'), $payload)->assertSessionHasNoErrors();
+        $invoice = DB::table('sales_invoice_head')->where('load_barang_head_id', $load)->value('id');
+        $this->get(route('sales-invoices.edit', $invoice))->assertOk();
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$invoice], 'payment_status' => 'paid'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        foreach (['sales_invoice_detail', 'penjualan_detail'] as $table) {
+            foreach ($lines as $i => $line) {
+                $price = $i ? 110000 : 100000;
+                $this->assertDatabaseHas($table, ['sales_order_detail_id' => $line['sales_order_detail_id'], 'qty' => $line['qty'],
+                    'unit_price' => $price, 'dpp' => $price * $line['qty'], 'disc' => 2, 'ppn' => 11]);
+            }
+            $this->assertEquals(830000, DB::table($table)->sum('dpp'));
+        }
+        $sale = DB::table('penjualan_head')->where('sales_invoice_head_id', $invoice)->value('id');
+        $this->get(route('transactions.print', ['penjualans', $sale]))->assertOk()->assertSeeText('SO-5')->assertSeeText('SO-3');
+    }
+
+    public function test_saved_draft_keeps_its_unit_price_after_a_master_price_change(): void
+    {
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $branch = ['cabang_id' => $this->palembang];
+        $group = DB::table('group_customer')->insertGetId($branch + ['kode' => 'MT', 'nama' => 'Modern Trade']);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'C1', 'nama' => 'Toko', 'group_customer_id' => $group]);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'SKU1', 'nama' => 'Barang', 'isi1' => 1]);
+        $this->addSalesStock($item, 50);
+        $price = DB::table('harga_jual')->insertGetId($branch + ['barang_id' => $item, 'gorup_customer_id' => $group, 'harga' => 1200.17]);
+        $payload = ['customer_id' => $customer, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 0.25, 'dpp' => 1]]];
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasNoErrors();
+        $order = DB::table('sales_order_head')->where('customer_id', $customer)->value('id');
+        $this->travel(1)->days();
+        DB::table('harga_jual')->where('id', $price)->update(['harga' => 1500]);
+        $this->get(route('sales-orders.edit', $order))->assertOk()->assertViewHas('lockedPriceRows',
+            fn ($rows) => $rows->first()['harga'] === 1200.17);
+        $payload['details'][0]['qty'] = 2;
+        $this->put(route('sales-orders.update', $order), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_order_detail', ['sales_order_head_id' => $order, 'unit_price' => 1200.17, 'dpp' => 2400.34]);
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_order_detail', ['unit_price' => 1500, 'dpp' => 3000]);
     }
 
     public function test_sales_order_calculates_packaging_quantities_and_restores_each_line_on_edit(): void

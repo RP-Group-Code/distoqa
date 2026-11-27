@@ -4,10 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Support\BranchData;
 use App\Models\Customer;
-use App\Models\Item;
 use App\Models\Penjualan;
 use App\Models\SalesInvoice;
-use App\Models\SalesPrice;
 use App\Support\DocumentNumberGenerator;
 use App\Support\TransactionEditLock;
 use Illuminate\Http\RedirectResponse;
@@ -69,17 +67,7 @@ class PenjualanController extends Controller
                 'status' => $validated['status'],
             ]);
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $penjualan->details()->createMany($details);
+            $penjualan->details()->createMany($validated['details']);
 
             if ($validated['status'] === 'post') {
                 $this->markSalesInvoicesAsPosted([$validated['sales_invoice_head_id']]);
@@ -120,17 +108,7 @@ class PenjualanController extends Controller
 
             $penjualan->details()->delete();
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $penjualan->details()->createMany($details);
+            $penjualan->details()->createMany($validated['details']);
 
             if ($validated['status'] === 'post') {
                 $this->markSalesInvoicesAsPosted([$validated['sales_invoice_head_id']]);
@@ -169,18 +147,10 @@ class PenjualanController extends Controller
                     ->where(fn ($query) => $query->where('payment_status', 'paid')->whereNull('deleted_at')),
             ],
             'status' => ['required', Rule::in(['draft', 'approved', 'pending', 'cancelled', 'post'])],
-            'details' => ['required', 'array', 'min:1'],
-            'details.*.barang_id' => ['required', 'exists:barang,id'],
-            'details.*.qty' => ['required', 'numeric', 'gt:0'],
-            'details.*.dpp' => ['required', 'numeric', 'min:0'],
-            'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
-            'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
 
-        $validated['details'] = $this->normalizeDetailsFromSalesInvoice(
-            (int) $validated['sales_invoice_head_id'],
-            $validated['details']
-        );
+        $validated['details'] = SalesInvoice::findOrFail($validated['sales_invoice_head_id'])->details()
+            ->orderBy('id')->get()->map->saleLine()->all();
 
         $sourceCustomerId = BranchData::table('sales_invoice_head')
             ->where('id', $validated['sales_invoice_head_id'])
@@ -218,11 +188,6 @@ class PenjualanController extends Controller
                 ])
                 ->orderByDesc('id')
                 ->get(['id', 'load_barang_head_id', 'doc_no', 'customer_id', 'payment_status']),
-            'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
-            'salesPrices' => SalesPrice::query()
-                ->orderByDesc('berlaku_mulai')
-                ->orderByDesc('id')
-                ->get(['id', 'barang_id', 'gorup_customer_id', 'harga', 'berlaku_mulai', 'berlaku_sampai']),
         ];
     }
 
@@ -252,38 +217,4 @@ class PenjualanController extends Controller
             ->update(['payment_status' => 'post']);
     }
 
-    /**
-     * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
-     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
-     */
-    private function normalizeDetailsFromSalesInvoice(int $salesInvoiceId, array $details): array
-    {
-        $invoiceDetails = DB::table('sales_invoice_detail')
-            ->where('sales_invoice_head_id', $salesInvoiceId)
-            ->select('barang_id', DB::raw('SUM(qty) as qty_invoice'))
-            ->groupBy('barang_id')
-            ->get();
-
-        $allowedBarangIds = $invoiceDetails
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        $inputByBarang = collect($details)
-            ->keyBy(fn (array $detail) => (int) ($detail['barang_id'] ?? 0));
-
-        $normalized = [];
-        foreach ($allowedBarangIds as $barangId) {
-            $detail = $inputByBarang->get($barangId, []);
-            $normalized[] = [
-                'barang_id' => $barangId,
-                'qty' => (float) ($detail['qty'] ?? 0),
-                'dpp' => (float) ($detail['dpp'] ?? 0),
-                'ppn' => (float) ($detail['ppn'] ?? 11),
-                'disc' => (float) ($detail['disc'] ?? 0),
-            ];
-        }
-
-        return $normalized;
-    }
 }

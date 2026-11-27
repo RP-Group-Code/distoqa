@@ -10,6 +10,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\SalesInvoice;
 use App\Models\SalesOrder;
+use App\Models\SalesOrderItem;
 use App\Models\Supplier;
 use App\Models\WarehouseLoad;
 use Illuminate\Http\Request;
@@ -37,6 +38,10 @@ class TransactionPrintController extends Controller
             'details.item.satuan1',
             $partyRelation,
         ])->findOrFail($id);
+
+        if (in_array($type, ['sales-invoices', 'penjualans'], true)) {
+            $transaction->load('details.sourceLine.salesOrder:id,doc_no');
+        }
 
         $isLoad = $type === 'warehouse-loads';
         $sources = collect();
@@ -85,7 +90,8 @@ class TransactionPrintController extends Controller
             $subtotal = max(0, $dpp - $discount);
 
             return $line + [
-                'price' => $quantity > 0 ? $dpp / $quantity : 0,
+                'source_so' => $detail->relationLoaded('sourceLine') ? $detail->sourceLine?->salesOrder?->doc_no : null,
+                'price' => $detail instanceof SalesOrderItem ? $detail->savedUnitPrice() : ($detail->unit_price ?? ($quantity > 0 ? $dpp / $quantity : 0)),
                 'dpp' => $dpp,
                 'discount_rate' => (float) $detail->disc,
                 'discount' => $discount,

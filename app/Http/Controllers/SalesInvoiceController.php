@@ -2,17 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Support\BranchData;
 use App\Models\Customer;
-use App\Models\Item;
 use App\Models\Penjualan;
 use App\Models\SalesInvoice;
-use App\Models\SalesPrice;
 use App\Models\WarehouseLoad;
 use App\Support\DocumentNumberGenerator;
 use App\Support\TransactionEditLock;
 use App\Support\StockMutationSync;
-use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,17 +69,7 @@ class SalesInvoiceController extends Controller
                 'payment_status' => 'draft',
             ]);
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $salesInvoice->details()->createMany($details);
+            $salesInvoice->details()->createMany($validated['details']);
             StockMutationSync::syncSalesInvoice($salesInvoice->fresh(['details', 'warehouseLoad']));
 
             $this->syncFinalSalesFromInvoices([$salesInvoice->id]);
@@ -123,17 +109,7 @@ class SalesInvoiceController extends Controller
 
             $salesInvoice->details()->delete();
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $salesInvoice->details()->createMany($details);
+            $salesInvoice->details()->createMany($validated['details']);
             StockMutationSync::syncSalesInvoice($salesInvoice->fresh(['details', 'warehouseLoad']));
 
             if ($validated['payment_status'] === 'paid') {
@@ -179,6 +155,12 @@ class SalesInvoiceController extends Controller
         DB::transaction(function () use ($validated): void {
             TransactionEditLock::ensureBulkEditable(SalesInvoice::query(), $validated['ids'], 'payment_status');
 
+            if (in_array($validated['payment_status'], ['paid', 'partial_paid', 'post'], true)
+                && SalesInvoice::whereKey($validated['ids'])
+                    ->whereHas('details', fn ($query) => $query->whereNull('sales_order_detail_id'))->exists()) {
+                throw ValidationException::withMessages(['details' => 'Buka dan simpan kembali draft invoice lama untuk memverifikasi harga SO.']);
+            }
+
             $warehouseLoadIds = SalesInvoice::query()
                 ->whereIn('id', $validated['ids'])
                 ->pluck('load_barang_head_id')
@@ -220,7 +202,7 @@ class SalesInvoiceController extends Controller
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             'details.*.qty' => ['required', 'numeric', 'gt:0'],
-            'details.*.dpp' => ['required', 'numeric', 'min:0'],
+            'details.*.sales_order_detail_id' => ['nullable', 'integer'],
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
@@ -230,11 +212,6 @@ class SalesInvoiceController extends Controller
             (int) $validated['customer_id'],
             $validated['details']
         );
-        $validated['details'] = $this->applySalesPriceAmounts(
-            (int) $validated['customer_id'],
-            $validated['details']
-        );
-
         if (empty($validated['details'])) {
             throw ValidationException::withMessages([
                 'load_barang_head_id' => ['Load Gudang tidak memiliki detail barang untuk Sales Invoice.'],
@@ -246,26 +223,47 @@ class SalesInvoiceController extends Controller
 
     protected function formOptions(): array
     {
+        $warehouseLoads = $this->pricedLoads()->orderByDesc('id')->get();
+
         return [
-            'customers' => Customer::query()
-                ->with('groupCustomer:id,kode,nama')
-                ->orderBy('nama')
-                ->get(['id', 'nama', 'group_customer_id']),
-            'warehouseLoads' => WarehouseLoad::query()
-                ->where('status', 'loaded')
-                ->with([
-                    'delivery.salesOrder:id,doc_no,customer_id',
-                    'deliveries.salesOrder:id,doc_no,customer_id',
-                    'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
-                ])
-                ->orderByDesc('id')
-                ->get(['id', 'delivery_head_id', 'doc_no', 'status']),
-            'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
-            'salesPrices' => SalesPrice::query()
-                ->orderByDesc('berlaku_mulai')
-                ->orderByDesc('id')
-                ->get(['id', 'barang_id', 'gorup_customer_id', 'harga', 'berlaku_mulai', 'berlaku_sampai']),
+            'customers' => Customer::query()->orderBy('nama')->get(['id', 'nama']),
+            'warehouseLoads' => $warehouseLoads,
+            'loadPrices' => $warehouseLoads->mapWithKeys(fn ($load) => [$load->id => $this->sourceLines($load)]),
         ];
+    }
+
+    private function pricedLoads()
+    {
+        return WarehouseLoad::query()->where('status', 'loaded')->with([
+            'delivery.salesOrder.details.item:id,nama', 'deliveries.salesOrder.details.item:id,nama', 'details',
+        ]);
+    }
+
+    private function sourceLines(WarehouseLoad $load): array
+    {
+        $customers = [];
+        $deliveries = $load->sourceDeliveries()->keyBy('id');
+        foreach ($load->details->groupBy(fn ($line) => $line->delivery_head_id ?? $load->delivery_head_id) as $deliveryId => $lines) {
+            $order = $deliveries->get($deliveryId)?->salesOrder;
+            if (!$order || !in_array($order->status, ['approved', 'post'], true)) {
+                continue;
+            }
+
+            foreach ($lines->groupBy('barang_id') as $itemId => $loaded) {
+                $quantity = round($loaded->sum('qty'), 2);
+                $sources = $order->details->where('barang_id', $itemId);
+                foreach ($sources as $source) {
+                    $customers[$order->customer_id][] = [
+                        'sales_order_detail_id' => $source->id, 'doc_no' => $order->doc_no,
+                        'barang_id' => $source->barang_id, 'name' => $source->item?->nama,
+                        'qty' => min((float) $source->qty, $quantity), 'loaded' => $quantity,
+                        'order_id' => $order->id, 'unit_price' => $source->savedUnitPrice(),
+                        'disc' => $source->disc, 'ppn' => $source->ppn,
+                    ];
+                }
+            }
+        }
+        return $customers;
     }
 
     private function generateDocNo(): string
@@ -293,7 +291,7 @@ class SalesInvoiceController extends Controller
             ->with([
                 'warehouseLoad.delivery.salesOrder:id,customer_id',
                 'warehouseLoad.deliveries.salesOrder:id,customer_id',
-                'details:id,sales_invoice_head_id,barang_id,qty,dpp,ppn,disc',
+                'details',
             ])
             ->whereIn('id', $ids)
             ->whereIn('payment_status', ['paid', 'partial_paid'])
@@ -321,15 +319,7 @@ class SalesInvoiceController extends Controller
                 $penjualan->fill($payload);
                 $penjualan->save();
 
-                $details = $salesInvoice->details->map(function ($detail): array {
-                    return [
-                        'barang_id' => $detail->barang_id,
-                        'qty' => $detail->qty,
-                        'dpp' => $detail->dpp,
-                        'ppn' => $detail->ppn ?? 11,
-                        'disc' => $detail->disc ?? 0,
-                    ];
-                })->all();
+                $details = $salesInvoice->details->map->saleLine()->all();
 
                 $penjualan->details()->delete();
                 $penjualan->details()->createMany($details);
@@ -371,73 +361,31 @@ class SalesInvoiceController extends Controller
      */
     private function normalizeDetailsFromWarehouseLoad(int $warehouseLoadId, int $customerId, array $details): array
     {
-        $limits = BranchData::table('load_barang_head')
-            ->join('load_barang_detail as line', 'line.load_barang_head_id', '=', 'load_barang_head.id')
-            ->join('delivery_head as d', 'd.id', '=', DB::raw('COALESCE(line.delivery_head_id, load_barang_head.delivery_head_id)'))
-            ->join('sales_order_head as so', 'so.id', '=', 'd.sales_order_head_id')
-            ->where('load_barang_head.id', $warehouseLoadId)->where('so.customer_id', $customerId)
-            ->groupBy('line.barang_id')->selectRaw('line.barang_id, SUM(line.qty) as loaded')->pluck('loaded', 'barang_id');
-        if ($limits->isEmpty()) {
-            throw ValidationException::withMessages(['customer_id' => 'Customer tidak memiliki muatan pada Load Gudang ini.']);
-        }
-        $used = [];
+        $load = $this->pricedLoads()->findOrFail($warehouseLoadId);
+        $sources = collect($this->sourceLines($load)[$customerId] ?? []);
+        $used = $usedByOrderItem = $result = [];
         foreach ($details as $row) {
-            $item = $row['barang_id'];
-            $used[$item] = ($used[$item] ?? 0) + (float) $row['qty'];
-            if (!$limits->has($item) || round($used[$item], 2) > (float) $limits[$item]) {
-                throw ValidationException::withMessages(['details' => 'Barang atau jumlah melebihi muatan untuk customer yang dipilih.']);
+            $matches = $sources->where('barang_id', $row['barang_id']);
+            $id = $row['sales_order_detail_id'] ?? null;
+            $source = $id ? $matches->firstWhere('sales_order_detail_id', $id)
+                : ($matches->count() === 1 ? $matches->first() : null);
+            if (!$source) {
+                throw ValidationException::withMessages(['details' => 'Pilih baris SO asal yang sesuai dengan barang, customer, dan muatan.']);
             }
-        }
-        return $details;
-    }
-
-    /**
-     * @param array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}> $details
-     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
-     */
-    private function applySalesPriceAmounts(int $customerId, array $details): array
-    {
-        $groupCustomerId = Customer::query()->whereKey($customerId)->value('group_customer_id');
-
-        if (! $groupCustomerId) {
-            return $details;
-        }
-
-        $today = Carbon::today()->toDateString();
-        $barangIds = collect($details)
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values();
-
-        $prices = SalesPrice::query()
-            ->where('gorup_customer_id', $groupCustomerId)
-            ->whereIn('barang_id', $barangIds->all())
-            ->where(function ($query) use ($today) {
-                $query->whereNull('berlaku_mulai')
-                    ->orWhere('berlaku_mulai', '<=', $today);
-            })
-            ->where(function ($query) use ($today) {
-                $query->whereNull('berlaku_sampai')
-                    ->orWhere('berlaku_sampai', '>=', $today);
-            })
-            ->orderByDesc('berlaku_mulai')
-            ->orderByDesc('id')
-            ->get(['barang_id', 'harga'])
-            ->unique('barang_id')
-            ->keyBy('barang_id');
-
-        return collect($details)->map(function (array $detail) use ($prices): array {
-            $barangId = (int) ($detail['barang_id'] ?? 0);
-            $price = $prices->get($barangId);
-
-            if (! $price) {
-                return $detail;
+            $id = $source['sales_order_detail_id'];
+            $qty = round((float) $row['qty'], 2);
+            $key = $source['order_id'].'/'.$source['barang_id'];
+            $used[$id] = round(($used[$id] ?? 0) + $qty, 2);
+            $usedByOrderItem[$key] = round(($usedByOrderItem[$key] ?? 0) + $qty, 2);
+            if ($qty <= 0 || $used[$id] > $source['qty'] || $usedByOrderItem[$key] > $source['loaded']) {
+                throw ValidationException::withMessages(['details' => 'Jumlah tagihan melebihi jumlah dari SO atau muatan yang dipilih.']);
             }
-
-            $detail['dpp'] = round((float) $detail['qty'] * (float) $price->harga, 2);
-
-            return $detail;
-        })->all();
+            $result[] = [
+                'barang_id' => $source['barang_id'], 'sales_order_detail_id' => $id,
+                'qty' => $qty, 'unit_price' => $source['unit_price'], 'dpp' => round($qty * $source['unit_price'], 2),
+                'ppn' => $source['ppn'], 'disc' => $source['disc'],
+            ];
+        }
+        return $result;
     }
 }

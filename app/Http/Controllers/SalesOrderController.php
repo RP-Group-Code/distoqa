@@ -80,17 +80,7 @@ class SalesOrderController extends Controller
                 'created_by' => Auth::id(),
             ]);
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $salesOrder->details()->createMany($details);
+            $salesOrder->details()->createMany($validated['details']);
             StockMutationSync::syncSalesOrder($salesOrder->fresh('details'));
         });
 
@@ -133,17 +123,7 @@ class SalesOrderController extends Controller
 
             $salesOrder->details()->delete();
 
-            $details = collect($validated['details'])->map(function (array $detail): array {
-                return [
-                    'barang_id' => $detail['barang_id'],
-                    'qty' => $detail['qty'],
-                    'dpp' => $detail['dpp'],
-                    'ppn' => $detail['ppn'] ?? 11,
-                    'disc' => $detail['disc'] ?? 0,
-                ];
-            })->all();
-
-            $salesOrder->details()->createMany($details);
+            $salesOrder->details()->createMany($validated['details']);
             StockMutationSync::syncSalesOrder($salesOrder->fresh('details'));
         });
 
@@ -220,6 +200,7 @@ class SalesOrderController extends Controller
             'details.*.qty_level2' => ['nullable', 'numeric', 'min:0'],
             'details.*.qty_level3' => ['nullable', 'numeric', 'min:0'],
             'details.*.qty_level4' => ['nullable', 'numeric', 'min:0'],
+            'details.*.detail_id' => ['nullable', 'integer', 'distinct'],
             'details.*.dpp' => ['required', 'numeric', 'min:0'],
             'details.*.ppn' => ['nullable', 'numeric', 'min:0'],
             'details.*.disc' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -286,7 +267,8 @@ class SalesOrderController extends Controller
         $validated['details'] = $this->applySalesPriceAmounts(
             (int) $validated['customer_id'],
             $validated['details'],
-            $mobile
+            $mobile,
+            $salesOrder
         );
 
         return $validated;
@@ -386,10 +368,10 @@ class SalesOrderController extends Controller
             'itemAvailableStocks' => $itemAvailableStocks,
             'availableStock' => $availableStock,
             'unavailableWarehouseMessage' => self::UNAVAILABLE_WAREHOUSE,
-            'salesPrices' => SalesPrice::query()
-                ->orderByDesc('berlaku_mulai')
-                ->orderByDesc('id')
-                ->get(['id', 'barang_id', 'gorup_customer_id', 'harga', 'berlaku_mulai', 'berlaku_sampai']),
+            'lockedPriceRows' => $salesOrder?->details->map(fn ($line) => [
+                'id' => $line->id, 'barang_id' => $line->barang_id, 'harga' => $line->savedUnitPrice(),
+            ])->values() ?? [],
+            'salesPrices' => $this->effectiveSalesPrices($salesOrder)->get(['barang_id', 'gorup_customer_id', 'harga']),
         ];
     }
 
@@ -445,6 +427,7 @@ class SalesOrderController extends Controller
 
             return [
                 'barang_id' => $barangId,
+                'detail_id' => $detail['detail_id'] ?? null,
                 'qty' => $qty,
                 'dpp' => (float) ($detail['dpp'] ?? 0),
                 'ppn' => (float) ($detail['ppn'] ?? 11),
@@ -513,6 +496,7 @@ class SalesOrderController extends Controller
 
             return [
                 'barang_id' => $item->id,
+                'detail_id' => $detail['detail_id'] ?? null,
                 'qty' => round((float) $detail['quantity'] * $unit['factor'], 2),
                 'dpp' => 0,
                 'ppn' => $sameItem ? (float) $saved->ppn : (float) ($item->ppn ?? 11),
@@ -591,66 +575,47 @@ class SalesOrderController extends Controller
         return $levels;
     }
 
-    /**
-     * @param array<int, array{barang_id:mixed, qty:mixed, dpp:mixed, ppn?:mixed, disc?:mixed}> $details
-     * @return array<int, array{barang_id:int, qty:float, dpp:float, ppn:float, disc:float}>
-     */
-    private function applySalesPriceAmounts(int $customerId, array $details, bool $requirePrice = false): array
+    private function effectiveSalesPrices(?SalesOrder $order): Builder
     {
-        $groupCustomerId = Customer::query()->whereKey($customerId)->value('group_customer_id');
+        $date = ($order?->created_at ?? Carbon::today())->toDateString();
 
-        if (! $groupCustomerId) {
-            if ($requirePrice) {
-                throw ValidationException::withMessages(['customer_id' => 'Customer belum memiliki grup harga.']);
+        return SalesPrice::query()
+            ->where(fn ($query) => $query->whereNull('berlaku_mulai')->orWhere('berlaku_mulai', '<=', $date))
+            ->where(fn ($query) => $query->whereNull('berlaku_sampai')->orWhere('berlaku_sampai', '>=', $date))
+            ->orderByDesc('berlaku_mulai')->orderByDesc('id');
+    }
+
+    private function applySalesPriceAmounts(int $customerId, array $details, bool $mobile, ?SalesOrder $order): array
+    {
+        $groupId = Customer::query()->whereKey($customerId)->value('group_customer_id');
+        $prices = $this->effectiveSalesPrices($order)->where('gorup_customer_id', $groupId)
+            ->whereIn('barang_id', array_column($details, 'barang_id'))->get(['barang_id', 'harga'])
+            ->unique('barang_id')->keyBy('barang_id');
+        $saved = $order && (int) $order->customer_id === $customerId ? $order->details : collect();
+        $byId = $saved->keyBy('id');
+        $byItem = $saved->keyBy('barang_id');
+
+        foreach ($details as $index => &$detail) {
+            $itemId = $detail['barang_id'];
+            $line = $byId->get($detail['detail_id'] ?? null);
+            if (!$line || (int) $line->barang_id !== (int) $itemId) {
+                $line = $byItem->get($itemId);
             }
+            unset($detail['detail_id']);
 
-            return $details;
+            $unitPrice = $line?->savedUnitPrice() ?? $prices->get($itemId)?->harga;
+            if ($unitPrice === null && ($groupId || $mobile)) {
+                throw ValidationException::withMessages(["details.$index.dpp" => 'Harga jual barang belum tersedia untuk grup customer pada tanggal Draft SO.']);
+            }
+            // Older desktop orders without a pricing group use their entered line amount.
+            $detail['unit_price'] = $unitPrice ?? round($detail['dpp'] / $detail['qty'], 2);
+            if ($line && (float) $line->qty === (float) $detail['qty']) {
+                $detail['dpp'] = $line->dpp;
+            } elseif ($unitPrice !== null) {
+                $detail['dpp'] = round($detail['qty'] * $unitPrice, 2);
+            }
         }
 
-        $today = Carbon::today()->toDateString();
-        $barangIds = collect($details)
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values();
-
-        $prices = SalesPrice::query()
-            ->where('gorup_customer_id', $groupCustomerId)
-            ->whereIn('barang_id', $barangIds->all())
-            ->where(function ($query) use ($today) {
-                $query->whereNull('berlaku_mulai')
-                    ->orWhere('berlaku_mulai', '<=', $today);
-            })
-            ->where(function ($query) use ($today) {
-                $query->whereNull('berlaku_sampai')
-                    ->orWhere('berlaku_sampai', '>=', $today);
-            })
-            ->orderByDesc('berlaku_mulai')
-            ->orderByDesc('id')
-            ->get(['barang_id', 'harga'])
-            ->unique('barang_id')
-            ->keyBy('barang_id');
-
-        return collect($details)->map(function (array $detail, int $index) use ($prices, $requirePrice): array {
-            $barangId = (int) ($detail['barang_id'] ?? 0);
-            $price = $prices->get($barangId);
-            if ($requirePrice && ! $price) {
-                throw ValidationException::withMessages(["details.$index.dpp" => 'Harga jual barang belum tersedia untuk grup customer ini.']);
-            }
-
-            $normalized = [
-                'barang_id' => $barangId,
-                'qty' => (float) ($detail['qty'] ?? 0),
-                'dpp' => (float) ($detail['dpp'] ?? 0),
-                'ppn' => (float) ($detail['ppn'] ?? 11),
-                'disc' => (float) ($detail['disc'] ?? 0),
-            ];
-
-            if ($price) {
-                $normalized['dpp'] = round($normalized['qty'] * (float) $price->harga, 2);
-            }
-
-            return $normalized;
-        })->all();
+        return $details;
     }
 }

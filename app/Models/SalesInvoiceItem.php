@@ -12,6 +12,8 @@ class SalesInvoiceItem extends Model
     protected $fillable = [
         'sales_invoice_head_id',
         'barang_id',
+        'sales_order_detail_id',
+        'unit_price',
         'qty',
         'dpp',
         'ppn',
@@ -22,6 +24,7 @@ class SalesInvoiceItem extends Model
     protected function casts(): array
     {
         return [
+            'unit_price' => 'decimal:2',
             'qty' => 'decimal:2',
             'dpp' => 'decimal:2',
             'ppn' => 'decimal:2',
@@ -43,9 +46,19 @@ class SalesInvoiceItem extends Model
         });
     }
 
+    public function saleLine(): array
+    {
+        return $this->only(['sales_order_detail_id', 'barang_id', 'unit_price', 'qty', 'dpp', 'ppn', 'disc']);
+    }
+
     public function salesInvoice(): BelongsTo
     {
         return $this->belongsTo(SalesInvoice::class, 'sales_invoice_head_id');
+    }
+
+    public function sourceLine(): BelongsTo
+    {
+        return $this->belongsTo(SalesOrderItem::class, 'sales_order_detail_id');
     }
 
     public function item(): BelongsTo
