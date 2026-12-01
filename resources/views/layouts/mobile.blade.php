@@ -93,6 +93,13 @@
         @if (session('error'))
             <p class="mobile-notice mobile-notice-error" role="alert">{{ session('error') }}</p>
         @endif
+        @if (request()->routeIs('mobile.sales-orders.*') && $errors->any())
+            <ul class="mobile-notice mobile-notice-error" role="alert">
+                @foreach ($errors->all() as $message)
+                    <li>{{ $message }}</li>
+                @endforeach
+            </ul>
+        @endif
         {{ $slot }}
     </main>
     <nav class="mobile-bottom" aria-label="Navigasi utama">

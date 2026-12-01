@@ -12,7 +12,7 @@ import pdfFonts from 'pdfmake/build/vfs_fonts';
 
 window.DataTable = DataTable;
 window.JSZip = JSZip;
-pdfMake.vfs = pdfFonts.vfs;
+pdfMake.addVirtualFileSystem(pdfFonts);
 window.pdfMake = pdfMake;
 window.Swal = Swal;
 
@@ -357,7 +357,14 @@ function buildDataTableOptions(table) {
                                 extend: 'excelHtml5',
                                 text: 'Excel',
                                 title: exportTitle,
-                                exportOptions,
+                                exportOptions: table.hasAttribute('data-stock-report') ? {
+                                    ...exportOptions,
+                                    format: {
+                                        body(_value, _row, _column, cell) {
+                                            return cell.dataset.quantity ?? cell.textContent.trim().replace(/\s+/g, ' ');
+                                        },
+                                    },
+                                } : exportOptions,
                             },
                             {
                                 extend: 'pdfHtml5',

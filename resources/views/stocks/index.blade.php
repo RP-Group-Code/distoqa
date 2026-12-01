@@ -11,15 +11,47 @@
                     <div class="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{{ session('success') }}</div>
                 @endif
 
+                <form method="GET" action="{{ route('stocks.index') }}" class="mb-5 flex flex-wrap items-end gap-4">
+                    <input type="hidden" name="filter" value="1">
+                    <label class="text-sm">Gudang
+                        <select name="gudang_id" class="block rounded-md border-gray-300">
+                            <option value="">Semua gudang</option>
+                            @foreach ($warehouseOptions as $option)
+                                <option value="{{ $option->id }}" @selected(request('gudang_id') == $option->id)>{{ $option->kode }} · {{ $option->nama }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label class="text-sm">Nama barang
+                        <select name="barang_id" class="block rounded-md border-gray-300">
+                            <option value="">Semua barang</option>
+                            @foreach ($itemOptions as $item)
+                                <option value="{{ $item->id }}" @selected(request('barang_id') == $item->id)>{{ $item->nama }} · {{ $item->sku }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label class="text-sm">Kata kunci nama atau SKU
+                        <input name="barang" value="{{ request('barang') }}" maxlength="100" class="block rounded-md border-gray-300">
+                    </label>
+                    <fieldset class="text-sm">
+                        <legend>Kolom jumlah pada rincian dan unduhan</legend>
+                        @foreach ($quantityLabels as $key => $label)
+                            <label class="mr-2"><input type="checkbox" name="columns[]" value="{{ $key }}" @checked(isset($columns[$key]))> {{ $label }}</label>
+                        @endforeach
+                    </fieldset>
+                    <x-button type="submit">Terapkan</x-button>
+                    <a href="{{ route('stocks.index') }}" class="text-sm text-indigo-600">Reset filter</a>
+                </form>
+
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-gray-200">
+                    <table data-stock-report data-datatable-title="Saldo Stok" class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Kode Gudang</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Tipe Gudang</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Stok Tersedia</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Reserved</th>
+                                @foreach ($columns as $label)
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">{{ $label }}</th>
+                                @endforeach
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Action</th>
                             </tr>
                         </thead>
@@ -34,8 +66,9 @@
                                     </td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $stock->warehouse?->kode ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $stock->warehouse?->nama ?: '-' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $stock->qty_available, 2, ',', '.') }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $stock->qty_reserved, 2, ',', '.') }}</td>
+                                    @foreach ($columns as $key => $label)
+                                        <td data-quantity="{{ $stock->{$key} }}" class="px-4 py-3 text-sm text-gray-700">{{ number_format((float) $stock->{$key}, 2, ',', '.') }}</td>
+                                    @endforeach
                                     <td class="px-4 py-3 text-sm">
                                         <div class="flex items-center gap-2">
                                             <a href="{{ route('stocks.edit', $stock) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
@@ -49,7 +82,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data saldo stok.</td>
+                                    <td colspan="{{ 4 + count($columns) }}" class="px-4 py-6 text-center text-sm text-gray-500">Belum ada data saldo stok.</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -60,11 +93,11 @@
             <div class="mt-10 rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-4">
                     <h2 class="text-lg font-semibold text-gray-900">Subtotal Stok Per Barang</h2>
-                    <p class="text-sm text-gray-500">Ringkasan total stok per barang dari seluruh gudang, termasuk qty tersedia dan qty reserved</p>
+                    <p class="text-sm text-gray-500">Jumlah stok tersedia dan reserved pada gudang sesuai filter.</p>
                 </div>
 
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-gray-200">
+                    <table data-stock-report data-datatable-title="Subtotal Stok Per Barang" class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
@@ -86,9 +119,9 @@
                                             <div class="text-xs text-gray-500">{{ $stockSubtotal->item->sku }}</div>
                                         @endif
                                     </td>
-                                    <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $stockSubtotal->subtotal_qty, 2, ',', '.') }}</td>
+                                    <td data-quantity="{{ $stockSubtotal->subtotal_qty }}" class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $stockSubtotal->subtotal_qty, 2, ',', '.') }}</td>
                                     @foreach ($warehouses as $warehouse)
-                                        <td class="px-4 py-3 text-sm text-gray-700">
+                                        <td data-quantity="{{ $warehouseQuantities->get((int) $warehouse->id, 0) }}" class="px-4 py-3 text-sm text-gray-700">
                                             {{ number_format((float) ($warehouseQuantities->get((int) $warehouse->id, 0)), 2, ',', '.') }}
                                         </td>
                                     @endforeach

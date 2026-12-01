@@ -180,11 +180,15 @@ class WarehouseLoadController extends Controller
     {
         try {
             DB::transaction(function () use ($load_barang_gudang): void {
+                $load_barang_gudang = WarehouseLoad::query()->lockForUpdate()->findOrFail($load_barang_gudang->id);
+                TransactionEditLock::ensureDeletable($load_barang_gudang->status);
                 StockMutationSync::clearTransaction('warehouse_load', (int) $load_barang_gudang->id);
                 $load_barang_gudang->delete();
             });
 
             return redirect()->route('warehouse-loads.index')->with('success', 'Load Barang Gudang berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 

@@ -112,11 +112,17 @@ class DeliveryController extends Controller
     public function destroy(Delivery $delivery): RedirectResponse
     {
         try {
-            $delivery->delete();
+            DB::transaction(function () use ($delivery): void {
+                $delivery = Delivery::query()->lockForUpdate()->findOrFail($delivery->id);
+                TransactionEditLock::ensureDeletable($delivery->status);
+                $delivery->delete();
+            });
 
             return redirect()
                 ->route('deliveries.index')
                 ->with('success', 'Delivery Order berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -164,7 +170,7 @@ class DeliveryController extends Controller
             'status' => ['required', Rule::in(['draft', 'pending', 'delivered', 'post'])],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
-            'details.*.qty' => ['required', 'numeric', 'min:0'],
+            'details.*.qty' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
         ]);
 
         // Serialize assignment on the SO even when no DO exists yet.
@@ -260,28 +266,25 @@ class DeliveryController extends Controller
             ->groupBy('barang_id')
             ->get();
 
-        $allowedBarangIds = $soDetails
-            ->pluck('barang_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        $qtyByBarang = collect($details)
-            ->mapWithKeys(function (array $detail): array {
-                $barangId = (int) ($detail['barang_id'] ?? 0);
-                $qty = (float) ($detail['qty'] ?? 0);
-
-                return [$barangId => $qty];
-            })
-            ->all();
-
-        $normalized = [];
-        foreach ($allowedBarangIds as $barangId) {
-            $normalized[] = [
-                'barang_id' => $barangId,
-                'qty' => (float) ($qtyByBarang[$barangId] ?? 0),
-            ];
+        $limits = $soDetails->pluck('qty_so', 'barang_id');
+        $quantities = [];
+        foreach ($details as $index => $detail) {
+            $id = $detail['barang_id'];
+            if (!$limits->has($id) || isset($quantities[$id])) {
+                throw ValidationException::withMessages(["details.$index.barang_id" => 'Periksa barang DO. Setiap barang harus berasal dari SO dan hanya tampil sekali.']);
+            }
+            $qty = (float) $detail['qty'];
+            if ($qty > (float) $limits[$id]) {
+                throw ValidationException::withMessages(["details.$index.qty" => 'Jumlah kirim melebihi jumlah satuan dasar pada SO.']);
+            }
+            $quantities[$id] = $qty;
         }
-
-        return $normalized;
+        if (array_sum($quantities) <= 0) {
+            throw ValidationException::withMessages(['details' => 'Isi jumlah kirim minimal satu barang.']);
+        }
+        return $soDetails->map(fn ($row) => [
+            'barang_id' => $row->barang_id,
+            'qty' => $quantities[$row->barang_id] ?? 0,
+        ])->all();
     }
 }

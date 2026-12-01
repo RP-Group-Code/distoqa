@@ -56,11 +56,13 @@
                                                 <a href="{{ route('penjualans.edit', $penjualan) }}" class="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100">Edit</a>
                                             @endif
 
-                                            <form method="POST" action="{{ route('penjualans.destroy', $penjualan) }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Delete</button>
-                                            </form>
+                                            @unless ($editLocked)
+                                                <form method="POST" action="{{ route('penjualans.destroy', $penjualan) }}">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100">Delete</button>
+                                                </form>
+                                            @endunless
                                         </div>
                                     </td>
                                 </tr>

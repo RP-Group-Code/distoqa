@@ -138,9 +138,11 @@ class SalesOrderController extends Controller
             DB::transaction(function () use ($request, $salesOrder): void {
                 if ($request->routeIs('mobile.*')) {
                     $salesOrder = MobileWorkspace::salesOrders($request->user())->lockForUpdate()->findOrFail($salesOrder->getKey());
-                    TransactionEditLock::ensureEditable($salesOrder->status);
+                } else {
+                    $salesOrder = SalesOrder::query()->lockForUpdate()->findOrFail($salesOrder->id);
                 }
 
+                TransactionEditLock::ensureDeletable($salesOrder->status);
                 StockMutationSync::clearTransaction('sales_order', (int) $salesOrder->id);
                 $salesOrder->delete();
             });

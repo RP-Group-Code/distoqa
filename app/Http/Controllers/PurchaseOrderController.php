@@ -188,11 +188,17 @@ class PurchaseOrderController extends Controller
     public function destroy(PurchaseOrder $purchaseOrder): RedirectResponse
     {
         try {
-            $purchaseOrder->delete();
+            DB::transaction(function () use ($purchaseOrder): void {
+                $purchaseOrder = PurchaseOrder::query()->lockForUpdate()->findOrFail($purchaseOrder->id);
+                TransactionEditLock::ensureDeletable($purchaseOrder->status);
+                $purchaseOrder->delete();
+            });
 
             return redirect()
                 ->route('purchase-orders.index')
                 ->with('success', 'Purchase Order berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 

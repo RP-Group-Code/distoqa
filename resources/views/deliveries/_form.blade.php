@@ -20,14 +20,15 @@
                 'customer_name' => $salesOrder->customer?->nama,
                 'status' => $salesOrder->status,
                 'details' => $salesOrder->details
-                    ->map(function ($detail) {
+                    ->groupBy('barang_id')->map(function ($lines) {
+                        $detail = $lines->first();
                         $itemName = $detail->item?->nama ?? ('Barang ID ' . $detail->barang_id);
                         $itemSku = $detail->item?->sku;
 
                         return [
                             'barang_id' => (int) $detail->barang_id,
                             'barang_label' => $itemName . ($itemSku ? ' (' . $itemSku . ')' : ''),
-                            'qty_so' => (float) $detail->qty,
+                            'qty_so' => (float) $lines->sum('qty'),
                         ];
                     })
                     ->values()
@@ -264,6 +265,7 @@
                     }
 
                     if (qtyField) {
+                        qtyField.max = qtySo.toFixed(2);
                         qtyField.value = qtyKirim.toFixed(2);
                     }
                 });

@@ -172,9 +172,9 @@ class PurchaseInvoiceController extends Controller
     {
         try {
             DB::transaction(function () use ($purchaseInvoice): void {
-                Pembelian::query()
-                    ->where('purchase_invoice_head_id', $purchaseInvoice->id)
-                    ->delete();
+                $purchaseInvoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($purchaseInvoice->id);
+                TransactionEditLock::ensureDeletable($purchaseInvoice->status);
+                $this->deleteLinkedPurchases([$purchaseInvoice->id]);
 
                 $purchaseInvoice->delete();
             });
@@ -182,6 +182,8 @@ class PurchaseInvoiceController extends Controller
             return redirect()
                 ->route('purchase-invoices.index')
                 ->with('success', 'Invoice Pembelian berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 
@@ -428,10 +430,7 @@ class PurchaseInvoiceController extends Controller
             ->pluck('id')
             ->all();
 
-        Pembelian::query()
-            ->whereIn('purchase_invoice_head_id', $ids)
-            ->when(! empty($eligibleIds), fn ($query) => $query->whereNotIn('purchase_invoice_head_id', $eligibleIds))
-            ->delete();
+        $this->deleteLinkedPurchases(array_diff($ids, $eligibleIds));
 
         $invoices
             ->whereIn('status', ['approved', 'post'])
@@ -545,5 +544,14 @@ class PurchaseInvoiceController extends Controller
 
             return $detail;
         })->all();
+    }
+
+    private function deleteLinkedPurchases(array $invoiceIds): void
+    {
+        $purchases = Pembelian::whereIn('purchase_invoice_head_id', $invoiceIds)->orderBy('id')->lockForUpdate()->get();
+        foreach ($purchases as $purchase) {
+            TransactionEditLock::ensureDeletable($purchase->status);
+            $purchase->delete();
+        }
     }
 }

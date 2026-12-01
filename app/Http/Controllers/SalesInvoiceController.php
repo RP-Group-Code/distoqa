@@ -128,6 +128,8 @@ class SalesInvoiceController extends Controller
     {
         try {
             DB::transaction(function () use ($salesInvoice): void {
+                $salesInvoice = SalesInvoice::query()->lockForUpdate()->findOrFail($salesInvoice->id);
+                TransactionEditLock::ensureDeletable($salesInvoice->payment_status);
                 StockMutationSync::clearTransaction('sales_invoice', (int) $salesInvoice->id);
                 $salesInvoice->delete();
             });
@@ -135,6 +137,8 @@ class SalesInvoiceController extends Controller
             return redirect()
                 ->route('sales-invoices.index')
                 ->with('success', 'Sales Invoice berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 

@@ -21,6 +21,23 @@ Watcher mengikuti `.dockerignore`, sehingga `.env`, dependency lokal, cache, sto
 
 Migration tetap dijalankan secara manual setelah kode migration tersedia di container. Jika konfigurasi Compose atau `.env.docker` berubah, hentikan dan jalankan kembali perintah watcher. Untuk menjalankan aplikasi tanpa watcher, gunakan perintah Compose biasa dengan `compose.yaml`.
 
+## Dashboard Analytics
+
+Dashboard desktop menampilkan kartu Penjualan, Pembelian, Load Barang, Piutang, dan Hutang sesuai role serta cabang akun. Admin/Power Admin melihat kelimanya, Finance melihat data keuangan, dan Operations/Warehouse melihat Load Barang. Workspace mobile Salesman/Driver tetap mengikuti alur existing.
+
+- Filter periode memakai tombol **YOY**, **Last 1 Month**, **MOM**, dan **MTD** (default), mengikuti timezone aplikasi. YOY membandingkan awal tahun sampai hari ini dengan periode sama tahun lalu; Last 1 Month memakai 30 hari terakhir vs 30 hari sebelumnya; MOM memakai bulan penuh terakhir vs bulan sebelumnya; MTD memakai awal bulan sampai hari ini vs rentang hari yang sama bulan lalu (dibatasi akhir bulan jika harinya lebih sedikit). Tanggal cakupan serta pembanding ditampilkan sebagai keterangan; input tanggal manual dihilangkan. Tanggal yang dipakai adalah tanggal input (`created_at`). Penjualan/pembelian berasal dari total detail nota final berstatus `post`, tanpa menjumlahkan kembali invoice atau order. Load Barang menghitung dokumen `loaded`/`post`. Dokumen yang dihapus tidak masuk ringkasan.
+- Grafik garis menampilkan tren harian, atau bulanan jika periode lebih dari 62 hari; seri dapat ditampilkan/disembunyikan dan nilai setiap titik tersedia melalui tooltip serta tabel data grafik. Pie chart menunjukkan jumlah dokumen per jenis, bukan nilai rupiah atau transaksi unik lintas jenis.
+- Perbandingan kartu mengikuti cakupan pembanding pada tombol periode. Jika nilai pembanding nol, persentase tidak dihitung. Saldo piutang/hutang adalah sisa positif `amount - paid_amount` pada ledger `piutang_customer`/`hutang_supplier` saat ini, **semua periode**, bukan saldo historis di akhir filter. Invoice tanpa ledger belum termasuk. Saldo tanpa referensi invoice tetap dihitung jika cabang dan customer/supplier sesuai; invoice yang dihapus atau referensi beda cabang dikecualikan.
+- Tabel Aktivitas Transaksi mempertahankan tautan detail existing, dengan pencarian, filter jenis, dan pagination. Tab Piutang/Hutang menampilkan tagihan terbuka beserta nilai dibayar dan sisa saldo. Pencarian tabel tidak mengubah total kartu/grafik. Data kosong ditampilkan sebagai nol; tidak ada data contoh yang ditulis ke database.
+
+Tidak memerlukan migration, seeder, atau dependency baru. Pengujian menggunakan SQLite in-memory:
+
+```bash
+DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan test tests/Feature/BranchIsolationTest.php
+```
+
+Uji manual: buka Dashboard sebagai Admin/Finance, ubah periode dan periksa total terhadap nota post, coba pencarian/pagination dan tab saldo. Login sebagai Warehouse/Operations untuk memastikan nilai penjualan/pembelian/piutang/hutang tidak ditampilkan; akun cabang lain harus hanya melihat cabangnya sendiri.
+
 ## Managed Human Capital
 
 Modul HC tahap pertama tersedia di sidebar **Managed Human Capital** setelah login dan verifikasi OTP:

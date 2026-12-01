@@ -17,6 +17,11 @@ final class TransactionEditLock
         abort_if(self::isLocked($status), 403, 'Transaksi berstatus Approved atau Post tidak dapat diedit.');
     }
 
+    public static function ensureDeletable(?string $status): void
+    {
+        abort_if(self::isLocked($status), 403, 'Transaksi berstatus Approved atau Post tidak dapat dihapus.');
+    }
+
     public static function ensureBulkEditable(Builder $query, array $ids, string $column = 'status'): void
     {
         $statuses = $query->whereKey($ids)->orderBy('id')->lockForUpdate()->pluck($column, 'id');

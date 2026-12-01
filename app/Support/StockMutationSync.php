@@ -10,14 +10,10 @@ use App\Models\StockMovement;
 use App\Models\Warehouse;
 use App\Models\WarehouseLoad;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StockMutationSync
 {
-    /**
-     * @var array<int, string|null>
-     */
-    private static array $warehouseCodeCache = [];
-
     public static function syncPurchaseInvoice(PurchaseInvoice $purchaseInvoice): void
     {
         $purchaseInvoice->loadMissing('details');
@@ -54,17 +50,16 @@ class StockMutationSync
         $warehouse = self::findWarehouseByCode('GDG-M01');
 
         if (! $warehouse) {
-            return;
+            throw ValidationException::withMessages(['details' => 'Gudang penjualan GDG-M01 belum tersedia untuk cabang ini.']);
         }
 
         $lines = [];
 
         if ($salesOrder->status !== 'cancelled') {
-            $loadedQuantities = self::loadedQuantitiesBySalesOrder((int) $salesOrder->id);
-
-            $lines = $salesOrder->details->map(function ($detail) use ($salesOrder, $warehouse, $loadedQuantities): ?array {
+            $lines = $salesOrder->details->map(function ($detail) use ($salesOrder, $warehouse): ?array {
                 $barangId = (int) $detail->barang_id;
-                $reserveQty = max(0, (float) $detail->qty - (float) $loadedQuantities->get($barangId, 0));
+                // The load movement releases the reservation separately.
+                $reserveQty = (float) $detail->qty;
 
                 if ($reserveQty <= 0) {
                     return null;
@@ -94,15 +89,17 @@ class StockMutationSync
             ->withTrashed()
             ->first(['id', 'kode', 'nama']);
 
-        if (! $sourceWarehouse || ! $targetWarehouse || ! self::isLoadingWarehouseCode($targetWarehouse->kode ?? null)) {
-            self::syncTransaction('warehouse_load', (int) $warehouseLoad->id, []);
-            return;
-        }
-
         $lines = [];
 
         if (in_array($warehouseLoad->status, ['loaded', 'post'], true)) {
-            $lines = $warehouseLoad->details->flatMap(function ($detail) use ($warehouseLoad, $sourceWarehouse, $targetWarehouse): array {
+            if (!$sourceWarehouse || !self::isLoadingWarehouseCode($targetWarehouse?->kode)) {
+                throw ValidationException::withMessages(['gudang_id' => 'Periksa gudang asal GDG-M01 dan gudang loading untuk cabang ini.']);
+            }
+            if ($warehouseLoad->details->sum('qty') <= 0) {
+                throw ValidationException::withMessages(['details' => 'Isi jumlah muat minimal satu barang.']);
+            }
+            self::ensureLoadReservations($warehouseLoad, $sourceWarehouse);
+            $lines = $warehouseLoad->details->where('qty', '>', 0)->flatMap(function ($detail) use ($warehouseLoad, $sourceWarehouse, $targetWarehouse): array {
                 $qty = (float) $detail->qty;
 
                 return [[
@@ -126,6 +123,34 @@ class StockMutationSync
         }
 
         self::syncTransaction('warehouse_load', (int) $warehouseLoad->id, $lines);
+    }
+
+    private static function ensureLoadReservations(WarehouseLoad $load, Warehouse $source): void
+    {
+        $details = $load->details->where('qty', '>', 0);
+        $deliveryIds = $details->map(fn ($line) => $line->delivery_head_id ?? $load->delivery_head_id);
+        $orders = BranchData::table('delivery_head')->whereIn('id', $deliveryIds)->whereNull('deleted_at')
+            ->pluck('sales_order_head_id', 'id');
+        $groups = $details->groupBy(fn ($line) => $orders->get($line->delivery_head_id ?? $load->delivery_head_id));
+        foreach ($groups->sortKeys() as $orderId => $lines) {
+            $order = SalesOrder::query()->lockForUpdate()->find($orderId);
+            if (! $order || $order->status === 'cancelled') {
+                throw ValidationException::withMessages(['details' => 'SO asal muatan tidak tersedia. Periksa DO yang dipilih.']);
+            }
+
+            $reservations = StockMovement::where('trx_type', 'sales_order')->where('trx_id', $orderId)
+                ->where('gudang_id', $source->id)->lockForUpdate()->get()->groupBy('barang_id');
+            $previousLoads = self::loadedQuantitiesBySalesOrder($orderId, $load->id);
+            foreach ($lines->groupBy('barang_id') as $itemId => $items) {
+                $remaining = round(($reservations->get($itemId)?->sum('qty_out') ?? 0) - $previousLoads->get($itemId, 0), 2);
+                $requested = round($items->sum('qty'), 2);
+                if ($requested > $remaining) {
+                    throw ValidationException::withMessages(['details' =>
+                        "Load ditolak. Reservasi SO {$order->doc_no} untuk barang ID {$itemId} tersisa {$remaining}, jumlah muat {$requested}.",
+                    ]);
+                }
+            }
+        }
     }
 
     public static function syncSalesInvoice(SalesInvoice $salesInvoice): void
@@ -173,73 +198,70 @@ class StockMutationSync
         $existingMovements = StockMovement::query()
             ->where('trx_type', $trxType)
             ->where('trx_id', $trxId)
-            ->get();
+            ->orderBy('id')->lockForUpdate()->get();
 
-        foreach ($existingMovements as $movement) {
-            $stock = Stock::query()->firstOrCreate(
-                [
-                    'barang_id' => $movement->barang_id,
-                    'gudang_id' => $movement->gudang_id,
-                ],
-                [
-                    'qty_available' => 0,
-                    'qty_reserved' => 0,
-                    'qty_damaged' => 0,
-                ]
-            );
+        if ($trxType === 'warehouse_load' && count($lines) === $existingMovements->count()) {
+            $unchanged = $existingMovements->every(function ($entry, $index) use ($lines, $trxType, $trxId) {
+                $line = $lines[$index];
+                return (int) $entry->barang_id === (int) $line['barang_id']
+                    && (int) $entry->gudang_id === (int) $line['gudang_id']
+                    && (float) $entry->qty_in === (float) $line['qty_in']
+                    && (float) $entry->qty_out === (float) $line['qty_out']
+                    && $entry->doc_no === self::generateStockCardDocNo($line['trx_doc_no'], $line['trx_at'], $index + 1, $trxType, $trxId);
+            });
+            if ($unchanged) {
+                return;
+            }
+        }
 
-            $effects = self::movementEffects(
-                $movement->trx_type,
-                (int) $movement->gudang_id,
-                (float) $movement->qty_in,
-                (float) $movement->qty_out
-            );
+        // Apply only the difference. A destination may already have issued part of the load.
+        $changes = [];
+        foreach ([[-1, $existingMovements], [1, $lines]] as [$sign, $movements]) {
+            foreach ($movements as $movement) {
+                $item = $movement['barang_id'];
+                $warehouse = $movement['gudang_id'];
+                $key = "$item-$warehouse";
+                $changes[$key] ??= ['barang_id' => $item, 'gudang_id' => $warehouse, 'available' => 0, 'reserved' => 0];
+                $effects = self::movementEffects($trxType, $movement['qty_in'], $movement['qty_out']);
+                $changes[$key]['available'] += $sign * ($effects['available_in'] - $effects['available_out']);
+                $changes[$key]['reserved'] += $sign * ($effects['reserved_in'] - $effects['reserved_out']);
+            }
+        }
 
-            $stock->qty_available = max(0, (float) $stock->qty_available - $effects['available_in'] + $effects['available_out']);
-            $stock->qty_reserved = max(0, (float) $stock->qty_reserved - $effects['reserved_in'] + $effects['reserved_out']);
-            $stock->save();
+        ksort($changes);
+        foreach ($changes as $change) {
+            $pair = ['barang_id' => $change['barang_id'], 'gudang_id' => $change['gudang_id']];
+            Stock::firstOrCreate($pair, ['qty_available' => 0, 'qty_reserved' => 0, 'qty_damaged' => 0]);
+            $stock = Stock::where($pair)->lockForUpdate()->firstOrFail();
+            $available = round($stock->qty_available + $change['available'], 2);
+            $reserved = round($stock->qty_reserved + $change['reserved'], 2);
+            if ($trxType === 'sales_order' && ($available < 0 || $reserved < 0)) {
+                $item = $stock->item?->nama ?? "ID {$stock->barang_id}";
+                $message = $available < 0
+                    ? "Reservasi SO ditolak. Stok tersedia {$item} tersisa {$stock->qty_available}, tambahan yang diminta ".abs($change['available']).'.'
+                    : "Reservasi SO untuk {$item} tidak cukup untuk dilepas. Periksa kartu stok.";
+                throw ValidationException::withMessages(['details' => $message]);
+            }
+            if ($trxType === 'warehouse_load' && ($available < 0 || $reserved < 0)) {
+                throw ValidationException::withMessages(['details' => 'Mutasi muatan gagal. Periksa stok reservasi gudang asal dan sisa stok di gudang loading.']);
+            }
+            $stock->update(['qty_available' => max(0, $available), 'qty_reserved' => max(0, $reserved)]);
         }
 
         if ($existingMovements->isNotEmpty()) {
-            StockMovement::query()
-                ->whereIn('id', $existingMovements->pluck('id')->all())
-                ->delete();
+            StockMovement::whereKey($existingMovements->modelKeys())->delete();
         }
-
         foreach (array_values($lines) as $index => $line) {
-            $stock = Stock::query()->firstOrCreate(
-                [
-                    'barang_id' => $line['barang_id'],
-                    'gudang_id' => $line['gudang_id'],
-                ],
-                [
-                    'qty_available' => 0,
-                    'qty_reserved' => 0,
-                    'qty_damaged' => 0,
-                ]
-            );
-
-            $effects = self::movementEffects(
-                $line['trx_type'],
-                (int) $line['gudang_id'],
-                (float) $line['qty_in'],
-                (float) $line['qty_out']
-            );
-
-            $stock->qty_available = max(0, (float) $stock->qty_available + $effects['available_in'] - $effects['available_out']);
-            $stock->qty_reserved = max(0, (float) $stock->qty_reserved + $effects['reserved_in'] - $effects['reserved_out']);
-            $stock->save();
-
             StockMovement::query()->create([
                 'barang_id' => $line['barang_id'],
                 'gudang_id' => $line['gudang_id'],
                 'trx_at' => $line['trx_at'],
                 'trx_type' => $trxType,
                 'trx_id' => $trxId,
-                'doc_no' => self::generateStockCardDocNo($line['trx_doc_no'] ?? null, $line['trx_at'], $index + 1),
+                'doc_no' => self::generateStockCardDocNo($line['trx_doc_no'] ?? null, $line['trx_at'], $index + 1, $trxType, $trxId),
                 'qty_in' => $line['qty_in'],
                 'qty_out' => $line['qty_out'],
-                'balance' => $stock->qty_available,
+                'balance' => 0, // Recalculated in document order below.
             ]);
         }
 
@@ -278,7 +300,6 @@ class StockMutationSync
         $openingBalance = (float) $stock->qty_available - $movements->sum(function ($movement) {
             $effects = self::movementEffects(
                 $movement->trx_type,
-                (int) $movement->gudang_id,
                 (float) $movement->qty_in,
                 (float) $movement->qty_out
             );
@@ -291,7 +312,6 @@ class StockMutationSync
         $movements->each(function (StockMovement $movement) use (&$runningBalance): void {
             $effects = self::movementEffects(
                 $movement->trx_type,
-                (int) $movement->gudang_id,
                 (float) $movement->qty_in,
                 (float) $movement->qty_out
             );
@@ -316,10 +336,8 @@ class StockMutationSync
     /**
      * @return array{available_in:float, available_out:float, reserved_in:float, reserved_out:float}
      */
-    private static function movementEffects(string $trxType, int $warehouseId, float $qtyIn, float $qtyOut): array
+    private static function movementEffects(string $trxType, float $qtyIn, float $qtyOut): array
     {
-        $warehouseCode = self::warehouseCode($warehouseId);
-
         return match ($trxType) {
             'sales_order' => [
                 'available_in' => 0,
@@ -327,7 +345,7 @@ class StockMutationSync
                 'reserved_in' => $qtyOut,
                 'reserved_out' => 0,
             ],
-            'warehouse_load' => $warehouseCode === 'GDG-M01'
+            'warehouse_load' => $qtyOut > 0
                 ? [
                     'available_in' => 0,
                     'available_out' => 0,
@@ -355,25 +373,14 @@ class StockMutationSync
         };
     }
 
-    private static function warehouseCode(int $warehouseId): ?string
-    {
-        if (! array_key_exists($warehouseId, self::$warehouseCodeCache)) {
-            self::$warehouseCodeCache[$warehouseId] = Warehouse::query()
-                ->whereKey($warehouseId)
-                ->value('kode');
-        }
-
-        return self::$warehouseCodeCache[$warehouseId];
-    }
-
     private static function isLoadingWarehouseCode(?string $warehouseCode): bool
     {
         return is_string($warehouseCode) && str_starts_with($warehouseCode, 'GDG-LD');
     }
 
-    private static function generateStockCardDocNo(?string $transactionDocNo, mixed $trxAt, int $sequence): string
+    private static function generateStockCardDocNo(?string $transactionDocNo, mixed $trxAt, int $sequence, string $trxType, int $trxId): string
     {
-        [$reference, $dateCode] = self::parseStockCardReference($transactionDocNo, $trxAt);
+        [$reference, $dateCode] = self::parseStockCardReference($transactionDocNo, $trxAt, $trxType, $trxId);
 
         return sprintf(
             'SKT-%s-DQA-%s-%s',
@@ -386,7 +393,7 @@ class StockMutationSync
     /**
      * @return array{0:string,1:string}
      */
-    private static function parseStockCardReference(?string $transactionDocNo, mixed $trxAt): array
+    private static function parseStockCardReference(?string $transactionDocNo, mixed $trxAt, string $trxType, int $trxId): array
     {
         $defaultDateCode = now()->format('ymd');
 
@@ -396,15 +403,16 @@ class StockMutationSync
 
         $date = $trxAt instanceof \DateTimeInterface ? $trxAt : now();
 
-        return ['TRX0000', $date->format('ymd') ?: $defaultDateCode];
+        return [strtoupper($trxType).'-'.$trxId, $date->format('ymd') ?: $defaultDateCode];
     }
 
-    public static function loadedQuantitiesBySalesOrder(int $salesOrderId)
+    public static function loadedQuantitiesBySalesOrder(int $salesOrderId, ?int $exceptLoadId = null)
     {
         return BranchData::table('load_barang_head')
             ->join('load_barang_detail', 'load_barang_detail.load_barang_head_id', '=', 'load_barang_head.id')
             ->join('delivery_head', 'delivery_head.id', '=', DB::raw('COALESCE(load_barang_detail.delivery_head_id, load_barang_head.delivery_head_id)'))
             ->where('delivery_head.sales_order_head_id', $salesOrderId)
+            ->when($exceptLoadId !== null, fn ($query) => $query->where('load_barang_head.id', '!=', $exceptLoadId))
             ->whereIn('load_barang_head.status', ['loaded', 'post'])
             ->whereNull('load_barang_head.deleted_at')
             ->select('load_barang_detail.barang_id', DB::raw('SUM(load_barang_detail.qty) as qty_loaded'))

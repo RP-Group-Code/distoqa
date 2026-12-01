@@ -123,11 +123,17 @@ class PenjualanController extends Controller
     public function destroy(Penjualan $penjualan): RedirectResponse
     {
         try {
-            $penjualan->delete();
+            DB::transaction(function () use ($penjualan): void {
+                $penjualan = Penjualan::query()->lockForUpdate()->findOrFail($penjualan->id);
+                TransactionEditLock::ensureDeletable($penjualan->status);
+                $penjualan->delete();
+            });
 
             return redirect()
                 ->route('penjualans.index')
                 ->with('success', 'Data Penjualan berhasil dihapus.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (\Throwable $exception) {
             report($exception);
 

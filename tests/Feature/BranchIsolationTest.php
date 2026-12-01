@@ -117,8 +117,10 @@ class BranchIsolationTest extends TestCase
             'created_by' => $other->id,
         ];
 
-        $this->actingAs($actor)->post(route('purchase-orders.store'), $payload)->assertSessionHasErrors('details.0.barang_id');
+        $this->actingAs($actor)->post(route('purchase-orders.store'), $payload)
+            ->assertSessionHasErrors(['details.0.barang_id', 'cabang_id']);
         $payload['details'][0]['barang_id'] = $item;
+        unset($payload['cabang_id']);
         $this->post(route('purchase-orders.store'), $payload)->assertSessionHasNoErrors()->assertRedirect(route('purchase-orders.index'));
         $order = DB::table('purchase_order_head')->where('created_by', $actor->id)->first();
         $this->assertNotNull($order);
@@ -304,10 +306,12 @@ class BranchIsolationTest extends TestCase
                 $this->actingAs($powerAdmin)->get(route($route.'.index'))->assertOk()
                     ->assertSee(route($route.'.edit', $draft))
                     ->assertDontSee($lockedEditUrl)
+                    ->assertDontSee('action="'.route($route.'.destroy', $locked).'"', false)
                     ->assertSee('type="button" disabled', false);
 
                 foreach ([$staff, $powerAdmin] as $actor) {
                     $this->actingAs($actor)->get($lockedEditUrl)->assertForbidden();
+                    $this->delete(route($route.'.destroy', $locked))->assertForbidden();
                     $this->put(route($route.'.update', $locked), [$column => 'draft'])->assertForbidden();
                 }
 
@@ -319,6 +323,15 @@ class BranchIsolationTest extends TestCase
 
                 $this->assertDatabaseHas($table, ['id' => $locked, $column => $status]);
                 $this->assertDatabaseHas($table, ['id' => $draft, $column => 'draft']);
+            }
+
+            if ($route === 'purchase-invoices') {
+                $purchase = DB::table('pembelian_head')->insertGetId($branch + [
+                    'supplier_id' => $supplier, 'purchase_invoice_head_id' => $draft, 'doc_no' => 'LOCK-FINAL', 'status' => 'post',
+                ]);
+                $this->delete(route($route.'.destroy', $draft))->assertForbidden();
+                $this->assertDatabaseHas('pembelian_head', ['id' => $purchase, 'deleted_at' => null]);
+                $this->assertDatabaseHas($table, ['id' => $draft, 'deleted_at' => null]);
             }
 
             if ($route === 'purchase-orders') {
@@ -355,6 +368,9 @@ class BranchIsolationTest extends TestCase
         ];
         $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('sales_order_head_id');
         $payload['sales_order_head_id'] = $orderIds[$this->palembang];
+        $tooMany = $payload;
+        $tooMany['details'][0]['qty'] = 3;
+        $this->post(route('deliveries.store'), $tooMany)->assertSessionHasErrors('details.0.qty');
         $this->post(route('deliveries.store'), $payload)->assertSessionHasNoErrors()->assertRedirect(route('deliveries.index'));
         $order = $orderIds[$this->palembang];
         $this->assertDatabaseHas('delivery_head', ['sales_order_head_id' => $order, 'cabang_id' => $this->palembang, 'created_by' => $operator->id]);
@@ -372,6 +388,26 @@ class BranchIsolationTest extends TestCase
             'sales_order_head_id' => $order, 'delivery_head_id' => $delivery, 'gudang_id' => $warehouse,
             'cabang_id' => $this->palembang, 'doc_no' => 'LOAD-POSTING-UJI', 'status' => 'draft',
         ]);
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'] + $this->statusCredentials())
+            ->assertSessionHasErrors('gudang_id');
+        $this->assertDatabaseHas('load_barang_head', ['id' => $load, 'status' => 'draft']);
+        $this->addSalesStock($itemIds[$this->palembang], 4);
+        $target = DB::table('gudang')->insertGetId(['cabang_id' => $this->palembang, 'kode' => 'GDG-LD01', 'nama' => 'Loading']);
+        DB::table('load_barang_head')->where('id', $load)->update(['gudang_id' => $target]);
+        DB::table('load_barang_detail')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery, 'barang_id' => $itemIds[$this->palembang], 'qty' => 2]);
+        // The warehouse has stock reserved for a different SO for the same SKU.
+        $otherOrder = DB::table('sales_order_head')->insertGetId([
+            'customer_id' => DB::table('sales_order_head')->where('id', $order)->value('customer_id'),
+            'doc_no' => 'SO-OTHER', 'status' => 'approved', 'cabang_id' => $this->palembang,
+        ]);
+        $item = $itemIds[$this->palembang];
+        DB::table('sales_order_detail')->insert(['sales_order_head_id' => $otherOrder, 'barang_id' => $item, 'qty' => 2]);
+        \App\Support\StockMutationSync::syncSalesOrder(\App\Models\SalesOrder::findOrFail($otherOrder));
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'] + $this->statusCredentials())
+            ->assertSessionHasErrors('details');
+        $this->assertDatabaseMissing('stok_kartu', ['trx_type' => 'warehouse_load', 'trx_id' => $load]);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_reserved' => 2, 'qty_available' => 2]);
+        \App\Support\StockMutationSync::syncSalesOrder(\App\Models\SalesOrder::findOrFail($order));
         $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'] + $this->statusCredentials())
             ->assertRedirect(route('warehouse-loads.index'))->assertSessionHasNoErrors();
         $this->assertDatabaseHas('delivery_head', ['id' => $delivery, 'status' => 'post']);
@@ -405,6 +441,10 @@ class BranchIsolationTest extends TestCase
             DB::table('delivery_detail')->insert(['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => $qty]);
             $lines[] = ['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => $qty];
         }
+        $this->actingAs($operator)->get(route('warehouse-loads.index'))->assertOk();
+        foreach ($orders as $orderId) {
+            \App\Support\StockMutationSync::syncSalesOrder(\App\Models\SalesOrder::findOrFail($orderId));
+        }
         $payload = ['delivery_ids' => $deliveries, 'details' => $lines, 'gudang_id' => $warehouse,
             'tanggal_keberangkatan' => '2026-11-24', 'status' => 'draft'];
         $this->actingAs($operator)->get(route('warehouse-loads.create'))->assertOk()->assertSee('multiple required', false)
@@ -427,6 +467,16 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('load_barang_detail', $lines[1] + ['load_barang_head_id' => $load->id]);
         $this->put(route('warehouse-loads.update', $load->id), $payload + ['doc_no' => $load->doc_no])->assertSessionHasNoErrors();
         $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load->id], 'status' => 'loaded'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        $sourceWarehouse = DB::table('gudang')->where('kode', 'GDG-M01')->value('id');
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $sourceWarehouse, 'barang_id' => $item, 'qty_available' => 13, 'qty_reserved' => 0]);
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $warehouse, 'barang_id' => $item, 'qty_available' => 7]);
+        $cards = DB::table('stok_kartu')->where('trx_type', 'warehouse_load')->where('trx_id', $load->id);
+        $this->assertEquals(7, (clone $cards)->where('gudang_id', $sourceWarehouse)->sum('qty_out'));
+        $this->assertEquals(7, (clone $cards)->where('gudang_id', $warehouse)->sum('qty_in'));
+        $this->assertEquals(7, (clone $cards)->where('gudang_id', $warehouse)->latest('id')->value('balance'));
+        $before = (clone $cards)->orderBy('id')->pluck('id')->all();
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load->id], 'status' => 'loaded'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        $this->assertSame($before, (clone $cards)->orderBy('id')->pluck('id')->all());
         foreach ($deliveries as $delivery) {
             $this->assertDatabaseHas('delivery_head', ['id' => $delivery, 'status' => 'post']);
         }
@@ -498,6 +548,7 @@ class BranchIsolationTest extends TestCase
         $this->post(route('mobile.sales-orders.store'), array_replace($payload, [
             'details' => [$payload['details'][0], ['barang_id' => $item, 'unit_level' => 1, 'quantity' => 9]],
         ]))->assertSessionHasErrors('details.0.quantity');
+        $this->get(route('mobile.sales-orders.create'))->assertOk()->assertSeeText('kurang 1 satuan dasar.');
         $this->post(route('mobile.sales-orders.store'), $payload)
             ->assertSessionHasNoErrors()->assertRedirect(route('mobile.listing', 'orders'));
         $order = DB::table('sales_order_head')->where('created_by', $salesman->id)->first();
@@ -701,6 +752,28 @@ class BranchIsolationTest extends TestCase
         ]);
         $this->put(route('sales-orders.update', $order), $payload)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'cabang_id' => $this->palembang]);
+        $this->post(route('sales-orders.bulk-status'), ['ids' => [$order], 'status' => 'approved'] + $this->statusCredentials())
+            ->assertSessionHasNoErrors();
+        $this->actingAs($this->account('Warehouse', $this->palembang));
+        $target = DB::table('gudang')->insertGetId(['kode' => 'GDG-LD01', 'nama' => 'Loading', 'cabang_id' => $this->palembang]);
+        $this->get(route('deliveries.create'))->assertOk();
+        $this->post(route('deliveries.store'), ['sales_order_head_id' => $order, 'status' => 'draft',
+            'details' => [['barang_id' => $item, 'qty' => 48]]])->assertSessionHasNoErrors();
+        $delivery = DB::table('delivery_head')->where('sales_order_head_id', $order)->value('id');
+        $this->post(route('deliveries.bulk-status'), ['ids' => [$delivery], 'status' => 'delivered'] + $this->statusCredentials())
+            ->assertSessionHasNoErrors();
+        $this->post(route('warehouse-loads.store'), ['delivery_ids' => [$delivery], 'gudang_id' => $target,
+            'tanggal_keberangkatan' => '2026-11-29', 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 48]]])
+            ->assertSessionHasNoErrors();
+        $load = DB::table('load_barang_head')->where('delivery_head_id', $delivery)->value('id');
+        $this->assertDatabaseMissing('stok_kartu', ['trx_type' => 'warehouse_load', 'trx_id' => $load]);
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'loaded'] + $this->statusCredentials())
+            ->assertSessionHasNoErrors();
+        $source = DB::table('gudang')->where('kode', 'GDG-M01')->value('id');
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'gudang_id' => $source, 'qty_available' => 0, 'qty_reserved' => 3]);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'gudang_id' => $target, 'qty_available' => 48]);
+        $this->assertDatabaseHas('stok_kartu', ['trx_type' => 'warehouse_load', 'trx_id' => $load, 'gudang_id' => $source, 'qty_out' => 48]);
+        $this->assertDatabaseHas('stok_kartu', ['trx_type' => 'warehouse_load', 'trx_id' => $load, 'gudang_id' => $target, 'qty_in' => 48, 'balance' => 48]);
     }
 
     public function test_sales_order_explains_missing_warehouse_and_rejects_combined_stock_shortage(): void
@@ -723,6 +796,53 @@ class BranchIsolationTest extends TestCase
         ]);
         $this->get($createUrl)->assertOk()->assertSee('kurang 2 PCS.')->assertViewHas('availableStock', [$item => 10.0]);
         $this->assertDatabaseMissing('sales_order_head', ['created_by' => $finance->id]);
+    }
+
+    public function test_reactivating_order_cannot_reserve_stock_already_locked_by_another_order(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $finance = $this->account('Finance', $this->palembang);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'CUS', 'nama' => 'Customer']);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'SKU', 'nama' => 'Barang Uji']);
+        $this->addSalesStock($item, 10);
+        $orders = [];
+        foreach ([8, 3] as $qty) {
+            $orders[] = $id = DB::table('sales_order_head')->insertGetId($branch + [
+                'customer_id' => $customer, 'doc_no' => 'ORDER-'.$qty, 'status' => 'cancelled',
+            ]);
+            DB::table('sales_order_detail')->insert(['sales_order_head_id' => $id, 'barang_id' => $item, 'qty' => $qty]);
+        }
+        $url = route('sales-orders.bulk-status');
+        $this->actingAs($finance)->post($url, ['ids' => [$orders[0]], 'status' => 'approved'] + $this->statusCredentials())
+            ->assertSessionHasNoErrors();
+        $this->post($url, ['ids' => [$orders[1]], 'status' => 'draft'])->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 2, 'qty_reserved' => 8]);
+        $this->assertDatabaseHas('sales_order_head', ['id' => $orders[1], 'status' => 'cancelled']);
+        $this->assertDatabaseMissing('stok_kartu', ['trx_type' => 'sales_order', 'trx_id' => $orders[1]]);
+    }
+
+    public function test_palembang_stock_report_filters_detail_subtotals_and_quantity_columns(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'PLB-01', 'nama' => 'Produk Utama']);
+        $other = DB::table('barang')->insertGetId($branch + ['sku' => 'PLB-02', 'nama' => 'Produk Lain']);
+        $this->addSalesStock($item, 75);
+        $warehouse = DB::table('gudang')->where('kode', 'GDG-LEGACY')->value('id');
+        foreach ([$item, $other] as $id) {
+            DB::table('stok_barang')->insert($branch + ['barang_id' => $id, 'gudang_id' => $warehouse,
+                'qty_available' => 4, 'qty_reserved' => 2, 'qty_damaged' => 1.25]);
+        }
+
+        $this->actingAs($this->account('Warehouse', $this->palembang))
+            ->get(route('stocks.index', ['barang' => 'PLB-01', 'gudang_id' => $warehouse, 'columns' => ['qty_damaged']]))
+            ->assertOk()->assertViewHas('stocks', fn ($stocks) => $stocks->count() === 1 && $stocks->first()->barang_id == $item)
+            ->assertViewHas('columns', ['qty_damaged' => 'Qty Damaged'])
+            ->assertViewHas('stockSubtotals', fn ($rows) => $rows->count() === 1 && $rows->first()->subtotal_qty == 6)
+            ->assertSee('data-quantity="1.25"', false);
+        $this->get(route('stocks.index', ['barang_id' => $other]))
+            ->assertOk()->assertSee('name="barang_id"', false)
+            ->assertViewHas('stocks', fn ($rows) => $rows->pluck('barang_id')->all() === [$other])
+            ->assertViewHas('stockSubtotals', fn ($rows) => $rows->pluck('barang_id')->all() === [$other]);
     }
 
     private function addSalesStock(int $item, int $quantity): void
@@ -917,6 +1037,234 @@ class BranchIsolationTest extends TestCase
         $this->post($url, $payload + $credentials)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('purchase_order_head', ['id' => $id, 'status' => 'approved']);
         $this->post($url, $payload + $credentials)->assertSessionHasErrors('confirmation');
+    }
+
+    public function test_dashboard_analytics_totals_use_posted_documents_without_detail_duplication_or_other_branches(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 15)->setTime(12, 0));
+        $current = $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        $this->dashboardFixture($this->palembang, '2026-11-10 08:00:00');
+        $this->dashboardFixture($this->jakarta, '2026-12-10 08:00:00');
+        foreach (['draft', 'cancelled', 'deleted'] as $status) {
+            $ignored = $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+            foreach (['penjualan_head', 'pembelian_head', 'load_barang_head'] as $table) {
+                DB::table($table)->where('id', $ignored[$table])->update($status === 'deleted' ? ['deleted_at' => now()] : ['status' => $status]);
+            }
+        }
+        $response = $this->actingAs($this->account('Admin', $this->palembang))->get(route('dashboard'));
+        $response->assertOk()->assertSee('Dashboard Analytics')->assertSee('Grafik garis penjualan dan pembelian')->assertSee('Pie chart komposisi');
+        $data = $response->viewData('analytics');
+        $this->assertEquals(1000.25, $data['cards']['sales']['amount']);
+        $this->assertSame(1, $data['cards']['sales']['count']);
+        $this->assertEquals(1000.25, $data['cards']['sales']['previous']);
+        $this->assertEquals(400.10, $data['cards']['purchases']['amount']);
+        $this->assertSame(1, $data['cards']['loads']['count']);
+        $this->assertSame(1, $data['cards']['loads']['previous']);
+        $this->assertCount(15, $data['trend']);
+        $this->assertEquals(1000.25, $data['trend'][9]['sales']);
+        $this->assertEquals(0, $data['trend'][8]['sales']);
+        $this->assertSame(3, array_sum(array_column($data['composition'], 'count')));
+        $this->assertSame(3, DB::table('penjualan_detail')->where('penjualan_head_id', $current['penjualan_head'])->count());
+        $this->assertEquals(1000.25, array_sum(array_column($data['trend'], 'sales')));
+    }
+
+    public function test_dashboard_balances_are_current_unpaid_ledger_amounts_and_all_joins_are_branch_scoped(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 15));
+        $local = $this->dashboardFixture($this->palembang, '2026-10-10 08:00:00');
+        $other = $this->dashboardFixture($this->jakarta, '2026-10-10 08:00:00');
+        foreach ([
+            ['piutang_customer', 'customer_id', 'sales_invoice_head_id', 'sales_invoice_head'],
+            ['hutang_supplier', 'supplier_id', 'pembelian_invoice_head_id', 'pembelian_invoice_head'],
+        ] as [$table, $party, $invoiceKey, $invoiceTable]) {
+            $row = ['cabang_id' => $this->palembang, $party => $local[$party], $invoiceKey => $local[$invoiceTable], 'amount' => 1000.25, 'paid_amount' => 250, 'created_at' => '2026-10-10 08:00:00'];
+            DB::table($table)->insert($row);
+            DB::table($table)->insert(array_replace($row, ['paid_amount' => 1200])); // Overpayment cannot reduce other open balances.
+            DB::table($table)->insert(array_replace($row, ['paid_amount' => 1000.25]));
+            DB::table($table)->insert(array_replace($row, ['cabang_id' => $this->jakarta, $party => $other[$party], $invoiceKey => $other[$invoiceTable]]));
+            DB::table($table)->insert(array_replace($row, [$party => $other[$party]])); // Forged cross-branch party.
+            DB::table($table)->insert(array_replace($row, [$invoiceKey => $other[$invoiceTable]])); // Forged cross-branch invoice.
+            DB::table($table)->insert(array_replace($row, [$invoiceKey => null, 'amount' => 100, 'paid_amount' => 25])); // Opening balance without invoice.
+        }
+        $this->actingAs($this->account('Finance', $this->palembang));
+        foreach (['piutang', 'hutang'] as $tab) {
+            $response = $this->get(route('dashboard', ['period' => 'mtd', 'tab' => $tab]));
+            $response->assertOk()->assertSee('semua periode')->assertSee('Rp 750,25')->assertSee('Tanpa referensi invoice');
+            $summary = $response->viewData('analytics')['cards'][$tab];
+            $this->assertEquals(825.25, $summary['amount']);
+            $this->assertSame(2, $summary['count']);
+            $this->assertSame(2, $response->viewData('balances')->total());
+            $this->assertEquals(0, $response->viewData('analytics')['cards']['sales']['amount']);
+            $this->get(route('dashboard', ['tab' => $tab, 'q' => 'Tidak ditemukan']))->assertOk()->assertSee('Tidak ada saldo '.$tab);
+        }
+        DB::table('sales_invoice_head')->where('id', $local['sales_invoice_head'])->update(['deleted_at' => now()]);
+        $response = $this->get(route('dashboard', ['tab' => 'piutang']));
+        $this->assertEquals(75, $response->viewData('analytics')['cards']['piutang']['amount']);
+    }
+
+    public function test_dashboard_keeps_financial_data_out_of_operational_roles_and_preserves_mobile_redirects(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 15));
+        $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        foreach (['Admin', 'Power Admin', 'Finance'] as $role) {
+            $response = $this->actingAs($this->account($role, $this->palembang))->get(route('dashboard'));
+            $response->assertOk()->assertSee('Tren Penjualan')->assertSee('Piutang');
+            $this->assertArrayHasKey('sales', $response->viewData('analytics')['cards']);
+            if ($role === 'Finance') {
+                $this->assertArrayNotHasKey('loads', $response->viewData('analytics')['cards']);
+            }
+        }
+        foreach (['Operations', 'Warehouse'] as $role) {
+            $response = $this->actingAs($this->account($role, $this->palembang))->get(route('dashboard'));
+            $response->assertOk()->assertDontSee('Tren Penjualan')->assertDontSee('Rp 1.000,25')->assertDontSee('Tagihan dikurangi pembayaran');
+            $this->assertSame(['loads'], array_keys($response->viewData('analytics')['cards']));
+            $this->get(route('dashboard', ['tab' => 'piutang']))->assertSessionHasErrors('tab');
+            $this->get(route('dashboard', ['jenis' => 'penjualan_head']))->assertSessionHasErrors('jenis');
+        }
+        $response = $this->actingAs($this->account('User', $this->palembang))->get(route('dashboard'));
+        $response->assertOk()->assertSee('Belum ada modul transaksi');
+        $this->assertSame([], $response->viewData('analytics')['cards']);
+        foreach (['Salesman', 'Driver'] as $role) {
+            $this->actingAs($this->account($role, $this->palembang))->get(route('dashboard'))->assertRedirect(route('mobile.dashboard'));
+        }
+        $this->actingAs($this->account('Admin', null))->get(route('dashboard'))->assertForbidden();
+    }
+
+    public function test_dashboard_period_filters_chart_buckets_and_validates_invalid_input(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 1));
+        $actor = $this->account('Admin', $this->palembang);
+        $this->actingAs($actor);
+        $this->dashboardFixture($this->palembang, '2026-12-01 00:00:00');
+        $this->dashboardFixture($this->palembang, '2026-12-01 23:59:59');
+        $this->dashboardFixture($this->palembang, '2026-12-02 00:00:00');
+        $response = $this->get(route('dashboard'));
+        $response->assertOk()->assertSee('YOY')->assertSee('Last 1 Month')->assertSee('MOM')->assertSee('MTD')->assertDontSee('type="date"', false);
+        $this->assertSame('mtd', $response->viewData('selectedPeriod'));
+        $data = $response->viewData('analytics');
+        $this->assertSame(2, $data['cards']['sales']['count']);
+        $this->assertEquals(2000.50, $data['cards']['sales']['amount']);
+        $this->assertCount(1, $data['trend']);
+        $response = $this->get(route('dashboard', ['period' => 'yoy']));
+        $response->assertOk();
+        $this->assertTrue($response->viewData('analytics')['monthly']);
+        $this->assertCount(12, $response->viewData('analytics')['trend']);
+        $this->assertEquals(2000.50, $response->viewData('analytics')['trend'][11]['sales']);
+        $response = $this->get(route('dashboard', ['period' => 'mtd', 'start' => '2025-01-01', 'end' => '2027-12-31']));
+        $this->assertSame('2026-12-01', $response->viewData('start')->toDateString());
+        $this->assertSame('2026-12-01', $response->viewData('end')->toDateString());
+        foreach ([
+            ['period' => 'unknown'], ['period' => ['mtd']], ['period' => 123],
+            ['q' => ['x']], ['q' => str_repeat('x', 101)], ['jenis' => 'unknown'], ['tab' => 'unknown'],
+        ] as $filters) {
+            $this->get(route('dashboard', $filters))->assertRedirect()->assertSessionHasErrors();
+        }
+    }
+
+    public function test_dashboard_preset_comparisons_use_exact_ranges_including_year_and_leap_boundaries(): void
+    {
+        $this->actingAs($this->account('Admin', $this->palembang));
+        foreach ([
+            ['2026-12-15', 'yoy', '2026-01-01', '2026-12-15', '2025-01-01', '2025-12-15'],
+            ['2026-12-15', 'last_month', '2026-11-16', '2026-12-15', '2026-10-17', '2026-11-15'],
+            ['2026-12-15', 'mom', '2026-11-01', '2026-11-30', '2026-10-01', '2026-10-31'],
+            ['2026-12-15', 'mtd', '2026-12-01', '2026-12-15', '2026-11-01', '2026-11-15'],
+            ['2026-01-01', 'mom', '2025-12-01', '2025-12-31', '2025-11-01', '2025-11-30'],
+            ['2026-03-31', 'mtd', '2026-03-01', '2026-03-31', '2026-02-01', '2026-02-28'],
+            ['2024-03-31', 'mtd', '2024-03-01', '2024-03-31', '2024-02-01', '2024-02-29'],
+            ['2024-02-29', 'yoy', '2024-01-01', '2024-02-29', '2023-01-01', '2023-02-28'],
+        ] as [$today, $period, $start, $end, $previousStart, $previousEnd]) {
+            $this->travelTo(\Carbon\Carbon::parse($today)->setTime(12, 0));
+            $response = $this->get(route('dashboard', ['period' => $period]));
+            $response->assertOk();
+            foreach (compact('start', 'end', 'previousStart', 'previousEnd') as $key => $date) {
+                $this->assertSame($date, $response->viewData($key)->toDateString(), $period.' '.$today.' '.$key);
+            }
+            $this->assertSame('00:00:00', $response->viewData('start')->format('H:i:s'));
+            $this->assertSame('23:59:59', $response->viewData('end')->format('H:i:s'));
+        }
+        $this->travelTo(now()->setDate(2026, 12, 15)->setTime(12, 0));
+        $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        $this->dashboardFixture($this->palembang, '2025-12-10 08:00:00');
+        $this->dashboardFixture($this->palembang, '2025-12-20 08:00:00'); // Outside the YOY comparison cutoff.
+        $response = $this->get(route('dashboard', ['period' => 'yoy']));
+        $cards = $response->viewData('analytics')['cards'];
+        $this->assertEquals(1000.25, $cards['sales']['amount']);
+        $this->assertEquals(1000.25, $cards['sales']['previous']);
+        $this->assertEquals(400.10, $cards['purchases']['previous']);
+        $this->assertSame(1, $cards['loads']['previous']);
+        $response = $this->get(route('dashboard', ['period' => 'mom', 'tab' => 'piutang']));
+        $response->assertSee('name="period" value="mom"', false)
+            ->assertSee('period=mom', false)->assertDontSee('name="start"', false)->assertDontSee('name="end"', false);
+    }
+
+    public function test_dashboard_activity_search_pagination_and_escaping_keep_existing_table_flow(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 15));
+        $this->actingAs($this->account('Admin', $this->palembang));
+        $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        $target = $this->dashboardFixture($this->palembang, '2026-12-10 08:00:00');
+        $foreign = $this->dashboardFixture($this->jakarta, '2026-12-10 08:00:00');
+        DB::table('penjualan_head')->where('id', $target['penjualan_head'])->update(['doc_no' => '<script>alert(1)</script>']);
+        $response = $this->get(route('dashboard'));
+        $response->assertOk();
+        $this->assertSame(15, $response->viewData('activity')->total());
+        $this->assertCount(10, $response->viewData('activity'));
+        $response = $this->get(route('dashboard', ['q' => '<script>']));
+        $response->assertOk()->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)->assertDontSee('<script>alert(1)</script>', false);
+        $this->assertSame(1, $response->viewData('activity')->total());
+        $response = $this->get(route('dashboard', ['jenis' => 'penjualan_head']));
+        $this->assertSame(3, $response->viewData('activity')->total());
+        $foreignDoc = DB::table('penjualan_head')->where('id', $foreign['penjualan_head'])->value('doc_no');
+        $this->assertSame(0, $this->get(route('dashboard', ['q' => $foreignDoc]))->viewData('activity')->total());
+        $this->assertEquals(3000.75, $response->viewData('analytics')['cards']['sales']['amount']);
+    }
+
+    public function test_dashboard_empty_data_has_zero_balances_no_fake_charts_and_requires_authentication(): void
+    {
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->travelTo(now()->setDate(2026, 12, 15));
+        $this->actingAs($this->account('Admin', $this->palembang));
+        $response = $this->get(route('dashboard'));
+        $response->assertOk()->assertSee('Belum ada nilai penjualan/pembelian')->assertSee('Belum ada dokumen selesai');
+        foreach ($response->viewData('analytics')['cards'] as $card) {
+            $this->assertEquals(0, $card['amount']);
+        }
+        $this->assertSame(0, $response->viewData('activity')->total());
+        $this->withMiddleware(EnsureTwoFactorEnabled::class);
+        auth()->user()->forceFill(['two_factor_secret' => null, 'two_factor_confirmed_at' => null])->save();
+        $this->get(route('dashboard'))->assertRedirect(route('twofactor.setup'));
+    }
+
+    private function dashboardFixture(int $branchId, string $date): array
+    {
+        $code = Str::upper(Str::random(8));
+        $common = ['cabang_id' => $branchId, 'created_at' => $date, 'updated_at' => $date];
+        $customer = DB::table('customer')->insertGetId($common + ['kode' => $code, 'nama' => 'Customer '.$code]);
+        $supplier = DB::table('supplier')->insertGetId($common + ['kode' => $code, 'nama' => 'Supplier '.$code]);
+        $item = DB::table('barang')->insertGetId($common + ['sku' => $code, 'Kdbrg' => $code, 'nama' => 'Barang '.$code]);
+        $warehouse = DB::table('gudang')->insertGetId($common + ['kode' => $code, 'nama' => 'Gudang '.$code]);
+        $order = DB::table('sales_order_head')->insertGetId($common + ['doc_no' => 'SO-'.$code, 'customer_id' => $customer]);
+        $purchaseInvoice = DB::table('pembelian_invoice_head')->insertGetId($common + ['doc_no' => 'PI-'.$code, 'supplier_id' => $supplier]);
+        $salesInvoice = DB::table('sales_invoice_head')->insertGetId($common + ['doc_no' => 'SI-'.$code, 'customer_id' => $customer]);
+        $load = DB::table('load_barang_head')->insertGetId($common + ['doc_no' => 'LB-'.$code, 'sales_order_head_id' => $order, 'gudang_id' => $warehouse, 'status' => 'loaded']);
+        $purchase = DB::table('pembelian_head')->insertGetId($common + ['doc_no' => 'PB-'.$code, 'supplier_id' => $supplier, 'purchase_invoice_head_id' => $purchaseInvoice, 'status' => 'post']);
+        $sale = DB::table('penjualan_head')->insertGetId($common + ['doc_no' => 'PJ-'.$code, 'customer_id' => $customer, 'sales_invoice_head_id' => $salesInvoice, 'status' => 'post']);
+        foreach ([400, 600, 0.25] as $amount) {
+            DB::table('penjualan_detail')->insert(['penjualan_head_id' => $sale, 'barang_id' => $item, 'total' => $amount]);
+        }
+        foreach ([200, 200.10] as $amount) {
+            DB::table('pembelian_detail')->insert(['pembelian_head_id' => $purchase, 'barang_id' => $item, 'total' => $amount]);
+        }
+        // Invoice value is deliberately different: final notes, not invoices/orders, are the revenue/cost source.
+        DB::table('sales_invoice_detail')->insert(['sales_invoice_head_id' => $salesInvoice, 'barang_id' => $item, 'total' => 999999]);
+        $result = ['customer_id' => $customer, 'supplier_id' => $supplier, 'penjualan_head' => $sale, 'pembelian_head' => $purchase, 'load_barang_head' => $load, 'sales_invoice_head' => $salesInvoice, 'pembelian_invoice_head' => $purchaseInvoice];
+        foreach (array_diff_key($result, array_flip(['customer_id', 'supplier_id'])) as $table => $id) {
+            DB::table('transaksi_cabang')->insert(['cabang_id' => $branchId, 'jenis' => $table, 'dokumen_id' => $id, 'created_at' => $date]);
+        }
+
+        return $result;
     }
 
     private function account(string $role, ?int $branchId): User
