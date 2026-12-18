@@ -5,7 +5,7 @@
                 <div class="mb-5 flex items-center justify-between">
                     <div>
                         <h1 class="text-xl font-semibold text-gray-900">Edit Saldo Stok</h1>
-                        <p class="text-sm text-gray-500">Ubah ketersediaan barang di gudang</p>
+                        <p class="text-sm text-gray-500">Masukkan semua qty dalam satuan terkecil barang yang dipilih, bukan jumlah pack/dus. Stok tersedia belum termasuk qty reserved.</p>
                     </div>
                     <a href="{{ route('stocks.index') }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">Kembali ke Saldo Stok</a>
                 </div>
@@ -23,7 +23,7 @@
                                 <option value="">- Pilih Barang -</option>
                                 @foreach ($items as $item)
                                     <option value="{{ $item->id }}" @selected(old('barang_id', $stock->barang_id) == $item->id)>
-                                        {{ $item->nama }} ({{ $item->sku }})
+                                        {{ $item->nama }} ({{ $item->sku }}) · Satuan terkecil: {{ $item->satuan1?->nama ?? 'Belum diatur' }}
                                     </option>
                                 @endforeach
                             </select>
@@ -44,7 +44,7 @@
                         </div>
 
                         <div>
-                            <x-label for="qty_available" value="Stok Akhir" />
+                            <x-label for="qty_available" value="Stok Tersedia (satuan terkecil)" />
                             <x-input id="qty_available" name="qty_available" type="number" step="0.01" min="0" class="mt-1 block w-full" :value="old('qty_available', $stock->qty_available)" required />
                             <x-input-error for="qty_available" class="mt-2" />
                         </div>

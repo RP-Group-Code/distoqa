@@ -101,6 +101,7 @@ class WarehouseLoadController extends Controller
         DB::transaction(function () use ($load, $data) {
             if ($load->exists) {
                 $load = WarehouseLoad::query()->lockForUpdate()->findOrFail($load->id);
+                \App\Support\SalesOrderFulfillment::ensureLoadUnreceived($load->id);
                 TransactionEditLock::ensureEditable($load->status);
             }
             $ids = array_map('intval', $data['delivery_ids']);
@@ -181,6 +182,7 @@ class WarehouseLoadController extends Controller
         try {
             DB::transaction(function () use ($load_barang_gudang): void {
                 $load_barang_gudang = WarehouseLoad::query()->lockForUpdate()->findOrFail($load_barang_gudang->id);
+                \App\Support\SalesOrderFulfillment::ensureLoadUnreceived($load_barang_gudang->id);
                 TransactionEditLock::ensureDeletable($load_barang_gudang->status);
                 StockMutationSync::clearTransaction('warehouse_load', (int) $load_barang_gudang->id);
                 $load_barang_gudang->delete();
@@ -206,6 +208,9 @@ class WarehouseLoadController extends Controller
 
         DB::transaction(function () use ($validated): void {
             TransactionEditLock::ensureBulkEditable(WarehouseLoad::query(), $validated['ids']);
+            foreach ($validated['ids'] as $id) {
+                \App\Support\SalesOrderFulfillment::ensureLoadUnreceived((int) $id);
+            }
 
             $deliveryIds = [];
             foreach (WarehouseLoad::with(['deliveries', 'delivery'])->whereKey($validated['ids'])->get() as $load) {

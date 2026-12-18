@@ -1,5 +1,5 @@
 @php
-    $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
+    $statusOptions = ['draft', 'approved', 'cancelled'];
     $detailRows = old('details');
 
     if ($mobile) {
@@ -80,7 +80,7 @@
 
     @unless ($mobile)
         <div>
-            <x-label for="status" value="Status" />
+            <x-label for="status" value="Status Dokumen" />
             @if (isset($salesOrder))
                 <select id="status" name="status" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
                     @foreach ($statusOptions as $statusOption)
@@ -321,6 +321,7 @@
             const availableStock = @js($availableStock);
             const unavailableWarehouseMessage = @js($unavailableWarehouseMessage);
             const stockWarning = document.getElementById('sales-order-stock-warning');
+            const orderForm = detailBody?.closest('form');
 
             if (!detailBody || !addRowButton || !template || !customerSelect) {
                 return;
@@ -366,6 +367,10 @@
                 const message = availableStock === null ? unavailableWarehouseMessage : shortages.join(' · ');
                 if (stockWarning.textContent !== message) stockWarning.textContent = message;
                 stockWarning.hidden = !message;
+                orderForm.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
+                    button.disabled = Boolean(message);
+                    button.setAttribute('aria-disabled', String(Boolean(message)));
+                });
 
                 return message;
             };
@@ -649,7 +654,14 @@
             addRowButton.addEventListener('click', addRow);
             customerSelect.addEventListener('change', () => applyCustomerPricingToAllRows(true));
 
-            detailBody.closest('form').addEventListener('crud:before-confirm', (event) => {
+            orderForm.addEventListener('submit', (event) => {
+                if (!updateStockWarning()) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                stockWarning.scrollIntoView({ block: 'center' });
+            }, true);
+
+            orderForm.addEventListener('crud:before-confirm', (event) => {
                 const message = updateStockWarning();
                 if (!message) return;
 

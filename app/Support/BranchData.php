@@ -66,7 +66,7 @@ final class BranchData
         }
 
         if (in_array($table, self::MASTERS, true) || in_array($table, self::STOCK, true)
-            || isset(self::DOCUMENTS[$table]) || in_array($table, ['users', 'pegawai', 'transaksi_cabang'], true)) {
+            || isset(self::DOCUMENTS[$table]) || in_array($table, ['users', 'pegawai', 'transaksi_cabang', 'delivery_receipts'], true)) {
             $query->where($table.'.cabang_id', $branchId);
         }
 

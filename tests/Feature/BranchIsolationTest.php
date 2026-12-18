@@ -71,6 +71,7 @@ class BranchIsolationTest extends TestCase
         (require database_path('migrations/2026_11_22_000003_add_delivery_sources_to_warehouse_loads.php'))->up();
         (require database_path('migrations/2026_11_27_000001_add_unit_price_to_sales_order_detail.php'))->up();
         (require database_path('migrations/2026_11_27_000002_link_invoice_and_sale_lines_to_so_prices.php'))->up();
+        (require database_path('migrations/2026_12_13_000001_create_delivery_receipts.php'))->up();
         $this->withoutMiddleware(EnsureTwoFactorEnabled::class);
         $this->withoutVite();
     }
@@ -376,13 +377,13 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('delivery_head', ['sales_order_head_id' => $order, 'cabang_id' => $this->palembang, 'created_by' => $operator->id]);
         $delivery = DB::table('delivery_head')->where('sales_order_head_id', $order)->value('id');
         $this->get(route('deliveries.create'))->assertOk()->assertDontSee('SO-Palembang');
-        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('sales_order_head_id');
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('details.0.qty');
         $this->assertSame(1, DB::table('delivery_head')->where('sales_order_head_id', $order)->count());
         $this->get(route('deliveries.edit', $delivery))->assertOk()->assertSee('SO-Palembang');
         $this->put(route('deliveries.update', $delivery), $payload)->assertSessionHasNoErrors();
         $this->post(route('deliveries.bulk-status'), ['ids' => [$delivery], 'status' => 'delivered'] + $this->statusCredentials())
             ->assertRedirect(route('deliveries.index'))->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'post']);
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'approved']);
 
         $load = DB::table('load_barang_head')->insertGetId([
             'sales_order_head_id' => $order, 'delivery_head_id' => $delivery, 'gudang_id' => $warehouse,
@@ -703,7 +704,8 @@ class BranchIsolationTest extends TestCase
         $payload = ['customer_id' => $customer, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 0.25, 'dpp' => 1]]];
         $this->post(route('sales-orders.store'), $payload)->assertSessionHasNoErrors();
         $order = DB::table('sales_order_head')->where('customer_id', $customer)->value('id');
-        $this->travel(1)->days();
+        // A master price can change while this draft is still within its 12-hour reservation.
+        $this->travel(1)->hours();
         DB::table('harga_jual')->where('id', $price)->update(['harga' => 1500]);
         $this->get(route('sales-orders.edit', $order))->assertOk()->assertViewHas('lockedPriceRows',
             fn ($rows) => $rows->first()['harga'] === 1200.17);
@@ -821,6 +823,42 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseMissing('stok_kartu', ['trx_type' => 'sales_order', 'trx_id' => $orders[1]]);
     }
 
+    public function test_sales_order_stock_total_matches_master_balance_in_smallest_units(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $pcs = DB::table('satuan')->insertGetId($branch + ['kode' => 'PCS', 'nama' => 'PCS']);
+        $pack = DB::table('satuan')->insertGetId($branch + ['kode' => 'PACK', 'nama' => 'PACK']);
+        $dus = DB::table('satuan')->insertGetId($branch + ['kode' => 'DUS', 'nama' => 'DUS']);
+        $item = DB::table('barang')->insertGetId($branch + [
+            'sku' => 'SNK-UNIT', 'nama' => 'Barang Uji Satuan',
+            'satuan_id' => $pcs, 'satuan2' => $pack, 'satuan3' => $dus,
+            'isi1' => 1, 'isi2' => 10, 'isi3' => 40,
+        ]);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'CUS-UNIT', 'nama' => 'Customer Satuan']);
+        $this->addSalesStock($item, 57);
+        $master = DB::table('gudang')->where('kode', 'GDG-M01')->value('id');
+        $other = DB::table('gudang')->insertGetId($branch + ['kode' => 'GDG-M02', 'nama' => 'Master 02']);
+        DB::table('stok_barang')->insert($branch + ['barang_id' => $item, 'gudang_id' => $other, 'qty_available' => 195]);
+
+        $this->actingAs($this->account('Power Admin', $this->palembang));
+        $this->get(route('sales-orders.create'))->assertOk()
+            ->assertViewHas('availableStock', [$item => 57.0])
+            ->assertViewHas('itemStockLabels', [$item => '57,00 PCS (GDG-M01) — Rincian: PCS : 7 + PACK : 1 + DUS : 1']);
+        $this->get(route('stocks.index', ['barang_id' => $item, 'gudang_id' => $master]))
+            ->assertOk()->assertSeeText('Satuan terkecil: PCS')
+            ->assertViewHas('stocks', fn ($rows) => $rows->count() === 1 && (float) $rows->first()->qty_available === 57.0);
+        $stock = DB::table('stok_barang')->where('barang_id', $item)->where('gudang_id', $master)->value('id');
+        $this->get(route('stocks.edit', $stock))->assertOk()->assertSeeText('Stok Tersedia (satuan terkecil)');
+        $this->post(route('sales-orders.store'), [
+            'customer_id' => $customer, 'status' => 'draft',
+            'details' => [['barang_id' => $item, 'qty_level2' => 1, 'dpp' => 100]],
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_order_detail', ['barang_id' => $item, 'qty' => 10]);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'gudang_id' => $master, 'qty_available' => 47, 'qty_reserved' => 10]);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'gudang_id' => $other, 'qty_available' => 195]);
+        $this->get(route('sales-orders.create'))->assertOk()->assertViewHas('availableStock', [$item => 47.0]);
+    }
+
     public function test_palembang_stock_report_filters_detail_subtotals_and_quantity_columns(): void
     {
         $branch = ['cabang_id' => $this->palembang];
@@ -918,6 +956,19 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseMissing('users', ['username' => '0021011']);
     }
 
+    public function test_profile_only_displays_the_signed_in_employees_details(): void
+    {
+        $user = $this->account('Finance', $this->palembang);
+        $employee = $this->employee($this->palembang, 'Pegawai Keuangan');
+        $other = $this->employee($this->palembang, 'Pegawai Lain');
+        DB::table('pegawai')->where('id', $employee)->update(['user_id' => $user->id, 'alamat' => 'Jl. Uji Palembang']);
+
+        $this->actingAs($user)->get(route('profile.detail', ['pegawai_id' => $other]))
+            ->assertOk()->assertSeeText('Pegawai Keuangan')->assertSeeText('Jl. Uji Palembang')
+            ->assertSeeText('01/01/2026')->assertSeeText('Cabang Palembang (0021)')
+            ->assertSee(route('profile.show'))->assertDontSeeText('Pegawai Lain');
+    }
+
     private function employee(int $branchId, string $name, string $status = 'active'): int
     {
         $positionId = DB::table('jabatan')->where('cabang_id', $branchId)->value('id')
@@ -1008,6 +1059,287 @@ class BranchIsolationTest extends TestCase
         $this->post($confirm)->assertRedirect();
         $this->assertDatabaseHas('master_imports', ['id' => $log->id, 'status' => 'failed', 'inserted' => 0, 'failed' => 1, 'pending_rows' => null]);
         $this->assertDatabaseMissing('supplier', ['kode' => 'X']);
+    }
+
+    public function test_fulfillment_uses_received_quantities_per_line_and_not_do_loading_or_payment(): void
+    {
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        $url = route('sales-orders.fulfillment', $order);
+        $this->get($url)->assertOk()->assertViewHas('progress', fn ($p) => $p['status'] === 'Belum Dipenuhi');
+        $customer = DB::table('sales_order_head')->where('id', $order)->value('customer_id');
+        DB::table('sales_invoice_head')->insert(['customer_id' => $customer, 'load_barang_head_id' => $load,
+            'cabang_id' => $this->palembang, 'doc_no' => 'PAID-NO-RECEIPT', 'payment_status' => 'paid']);
+        $this->get($url)->assertOk()->assertViewHas('progress', fn ($p) => $p['status'] === 'Belum Dipenuhi');
+        $payload = $this->receiptPayload($delivery, $load, [$lines[0] => 4]);
+        $this->post(route('delivery-receipts.store', $order), $payload)->assertSessionHasNoErrors()->assertRedirect($url);
+        $this->get($url)->assertOk()->assertViewHas('progress', fn ($p) => $p['status'] === 'Sebagian Dipenuhi');
+        $this->post(route('delivery-receipts.store', $order), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('delivery_receipts', 1);
+        $this->assertDatabaseCount('delivery_receipt_lines', 1);
+        $this->post(route('delivery-receipts.store', $order), $this->receiptPayload($delivery, $load, [$lines[1] => 3]))->assertSessionHasNoErrors();
+        $this->get($url)->assertOk()->assertViewHas('progress', fn ($p) => $p['status'] === 'Terpenuhi');
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'approved']);
+        $this->get(route('sales-orders.index'))->assertOk()->assertSeeText('Status Dokumen')->assertSeeText('Status Pemenuhan')
+            ->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 0);
+        $this->post(route('warehouse-loads.bulk-status'), ['ids' => [$load], 'status' => 'cancelled'])->assertSessionHasErrors('status');
+        $this->assertDatabaseHas('load_barang_head', ['id' => $load, 'status' => 'loaded']);
+    }
+
+    public function test_stock_fulfillment_badge_uses_posted_load_quantities_and_is_before_action(): void
+    {
+        [$order, $delivery, $load] = $this->receiptFixture();
+        $url = route('sales-orders.index');
+        $this->get($url)->assertOk()->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 0);
+        DB::table('load_barang_head')->where('id', $load)->update(['status' => 'post']);
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->update(['qty' => 5]);
+        $this->get($url)->assertOk()->assertSee('71,43%')
+            ->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] === 71.43 && ! $rows[$order]['complete']);
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->update(['qty' => 7]);
+        $this->get($url)->assertOk()->assertSeeInOrder(['Created At', 'Status Pemenuhan', 'Action'])
+            ->assertSee('so-fulfillment is-complete', false)->assertSee('100%')
+            ->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 100 && $rows[$order]['complete']);
+        $this->assertDatabaseCount('delivery_receipts', 0);
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'approved']);
+        $this->get(route('deliveries.index'))->assertOk()->assertDontSee('href="'.route('sales-orders.fulfillment', $order).'"', false);
+        foreach (['draft', 'loaded', 'cancelled'] as $status) {
+            DB::table('load_barang_head')->where('id', $load)->update(['status' => $status]);
+            $this->get($url)->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 0);
+        }
+        DB::table('load_barang_head')->where('id', $load)->update(['status' => 'post', 'deleted_at' => now()]);
+        $this->get($url)->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 0);
+    }
+
+    public function test_posted_stock_progress_caps_each_sku_and_respects_detail_do_and_branch(): void
+    {
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        $branch = ['cabang_id' => $this->palembang];
+        $secondItem = DB::table('barang')->insertGetId($branch + ['sku' => 'POD-SECOND', 'nama' => 'Barang Kedua']);
+        DB::table('sales_order_detail')->insert(['sales_order_head_id' => $order, 'barang_id' => $secondItem, 'qty' => 3]);
+        DB::table('load_barang_head')->where('id', $load)->update(['status' => 'post']);
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->update(['qty' => 100, 'delivery_head_id' => null]);
+        // Extra units of the first SKU cannot cover missing units of the second SKU,
+        // and the two price lines of the first SKU cannot consume its load twice.
+        $this->get(route('sales-orders.index'))->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 70 && ! $rows[$order]['complete']);
+        $otherOrder = DB::table('sales_order_head')->insertGetId($branch + [
+            'customer_id' => DB::table('sales_order_head')->where('id', $order)->value('customer_id'), 'doc_no' => 'OTHER-SO-PROGRESS', 'status' => 'approved',
+        ]);
+        $otherDo = DB::table('delivery_head')->insertGetId($branch + ['sales_order_head_id' => $otherOrder, 'doc_no' => 'OTHER-DO-PROGRESS', 'status' => 'post']);
+        $detail = DB::table('load_barang_detail')->insertGetId(['load_barang_head_id' => $load, 'delivery_head_id' => $otherDo, 'barang_id' => $secondItem, 'qty' => 3]);
+        $this->get(route('sales-orders.index'))->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 70);
+        DB::table('load_barang_detail')->where('id', $detail)->update(['delivery_head_id' => $delivery]);
+        $this->get(route('sales-orders.index'))->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 100 && $rows[$order]['complete']);
+        DB::table('load_barang_head')->where('id', $load)->update(['cabang_id' => $this->jakarta]);
+        $this->get(route('sales-orders.index'))->assertViewHas('fulfillment', fn ($rows) => $rows[$order]['percentage'] == 0);
+    }
+
+    public function test_receipts_reject_excess_unknown_lines_draft_loads_and_cross_branch_access(): void
+    {
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        $url = route('delivery-receipts.store', $order);
+        $this->post($url, $this->receiptPayload($delivery, $load, [$lines[0] => 5]))->assertSessionHasErrors('lines.0.qty');
+        $this->post($url, $this->receiptPayload($delivery, $load, [999999 => 1]))->assertSessionHasErrors('lines.0.qty');
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->update(['qty' => 5]);
+        // Two price lines share a SKU: their combined receipt cannot exceed the physical load.
+        $this->post($url, $this->receiptPayload($delivery, $load, [$lines[0] => 4, $lines[1] => 2]))->assertSessionHasErrors('lines.1.qty');
+        DB::table('load_barang_head')->where('id', $load)->update(['status' => 'draft']);
+        $this->post($url, $this->receiptPayload($delivery, $load, [$lines[0] => 1]))->assertSessionHasErrors('lines');
+        DB::table('load_barang_head')->where('id', $load)->update(['status' => 'loaded']);
+        $this->actingAs($this->account('Finance', $this->jakarta));
+        $this->get(route('sales-orders.fulfillment', $order))->assertNotFound();
+        $this->post($url, $this->receiptPayload($delivery, $load, [$lines[0] => 1]))->assertNotFound();
+        $this->actingAs($this->account('Salesman', $this->palembang));
+        $this->post($url, $this->receiptPayload($delivery, $load, [$lines[0] => 1]))->assertForbidden();
+        $this->assertDatabaseCount('delivery_receipts', 0);
+    }
+
+    public function test_partial_delivery_allocations_include_drafts_and_never_post_the_so(): void
+    {
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->delete();
+        DB::table('load_barang_head')->where('id', $load)->delete();
+        DB::table('delivery_detail')->where('delivery_head_id', $delivery)->update(['qty' => 4]);
+        DB::table('delivery_head')->where('id', $delivery)->update(['status' => 'draft']);
+        $item = DB::table('sales_order_detail')->where('id', $lines[0])->value('barang_id');
+        $payload = ['sales_order_head_id' => $order, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 4]]];
+        $this->get(route('deliveries.create'))->assertOk()->assertViewHas('salesOrders', fn ($rows) => (float) $rows->firstWhere('id', $order)->details->sum('qty') === 3.0);
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('details.0.qty');
+        $payload['details'][0]['qty'] = 3;
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasNoErrors();
+        $this->assertSame(2, DB::table('delivery_head')->where('sales_order_head_id', $order)->count());
+        $this->post(route('deliveries.bulk-status'), ['ids' => [$delivery], 'status' => 'delivered'] + $this->statusCredentials())->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'approved']);
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('details.0.qty');
+        $this->get(route('sales-orders.fulfillment', $order))->assertViewHas('progress', fn ($p) => $p['status'] === 'Belum Dipenuhi');
+    }
+
+    public function test_partial_loading_releases_unloaded_plan_for_a_followup_do_without_double_receipt(): void
+    {
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        DB::table('load_barang_detail')->where('load_barang_head_id', $load)->update(['qty' => 5]);
+        $item = DB::table('sales_order_detail')->where('id', $lines[0])->value('barang_id');
+        $payload = ['sales_order_head_id' => $order, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 2]]];
+        $this->get(route('deliveries.create'))->assertOk()->assertViewHas('salesOrders', fn ($rows) => (float) $rows->firstWhere('id', $order)->details->sum('qty') === 2.0);
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasNoErrors();
+        $this->post(route('deliveries.store'), $payload)->assertSessionHasErrors('details.0.qty');
+        $this->post(route('delivery-receipts.store', $order), $this->receiptPayload($delivery, $load, [$lines[0] => 4, $lines[1] => 1]))->assertSessionHasNoErrors();
+        $this->get(route('sales-orders.fulfillment', $order))->assertViewHas('progress', fn ($p) => $p['status'] === 'Sebagian Dipenuhi');
+        $this->post(route('delivery-receipts.store', $order), $this->receiptPayload($delivery, $load, [$lines[1] => 2]))->assertSessionHasErrors('lines.0.qty');
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'approved']);
+    }
+
+    public function test_receipt_is_atomic_and_successful_action_is_logged_once(): void
+    {
+        (require database_path('migrations/2026_12_12_000001_create_user_activity_tables.php'))->up();
+        [$order, $delivery, $load, $lines] = $this->receiptFixture();
+        $url = route('delivery-receipts.store', $order);
+        $payload = $this->receiptPayload($delivery, $load, [$lines[0] => 4]);
+        DB::unprepared("CREATE TRIGGER reject_receipt_line BEFORE INSERT ON delivery_receipt_lines BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
+        $this->post($url, $payload)->assertStatus(500);
+        $this->assertDatabaseCount('delivery_receipts', 0);
+        $this->assertDatabaseMissing('user_activity_logs', ['document_type' => 'delivery_receipts']);
+        DB::unprepared('DROP TRIGGER reject_receipt_line');
+        $this->post($url, $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('user_activity_logs', ['document_type' => 'delivery_receipts', 'action' => 'Created Konfirmasi Penerimaan']);
+        $this->post($url, $payload)->assertSessionHasNoErrors();
+        $this->assertSame(1, DB::table('user_activity_logs')->where('document_type', 'delivery_receipts')->count());
+    }
+
+    private function receiptFixture(): array
+    {
+        $actor = $this->account('Power Admin', $this->palembang);
+        $this->actingAs($actor);
+        $branch = ['cabang_id' => $this->palembang];
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'POD-C', 'nama' => 'Customer Penerimaan']);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'POD-I', 'nama' => 'Barang Penerimaan', 'isi1' => 1]);
+        $order = DB::table('sales_order_head')->insertGetId($branch + ['customer_id' => $customer, 'doc_no' => 'SO-POD', 'status' => 'approved']);
+        $lines = [];
+        foreach ([4, 3] as $qty) {
+            $lines[] = DB::table('sales_order_detail')->insertGetId(['sales_order_head_id' => $order, 'barang_id' => $item, 'qty' => $qty]);
+        }
+        $delivery = DB::table('delivery_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'doc_no' => 'DO-POD', 'status' => 'post']);
+        DB::table('delivery_detail')->insert(['delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => 7]);
+        $load = DB::table('load_barang_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'delivery_head_id' => $delivery,
+            'doc_no' => 'LOAD-POD', 'status' => 'loaded', 'gudang_id' => DB::table('gudang')->value('id')]);
+        DB::table('load_barang_detail')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => 7]);
+
+        return [$order, $delivery, $load, $lines];
+    }
+
+    private function receiptPayload(int $delivery, int $load, array $quantities): array
+    {
+        return ['submission_key' => (string) Str::uuid(), 'delivery_head_id' => $delivery, 'load_barang_head_id' => $load,
+            'received_at' => now('Asia/Jakarta')->subMinute()->format('Y-m-d\TH:i'), 'recipient' => 'Penerima Customer',
+            'lines' => collect($quantities)->map(fn ($qty, $id) => ['sales_order_detail_id' => $id, 'qty' => $qty])->values()->all()];
+    }
+
+    public function test_expired_draft_soft_deletes_at_twelve_hours_and_releases_only_its_reservation_once(): void
+    {
+        (require database_path('migrations/2026_12_12_000001_create_user_activity_tables.php'))->up();
+        $this->travelTo(now()->startOfSecond());
+        [$order, $item, $warehouse] = $this->expiryFixture($this->palembang, now()->subHours(12));
+        DB::table('sales_order_head')->where('id', $order)->update(['updated_at' => now()]);
+        $customer = DB::table('sales_order_head')->where('id', $order)->value('customer_id');
+        $otherOrder = DB::table('sales_order_head')->insertGetId(['cabang_id' => $this->palembang, 'customer_id' => $customer,
+            'doc_no' => 'SO-EXP-OTHER-RESERVATION', 'status' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('sales_order_detail')->insert(['sales_order_head_id' => $otherOrder, 'barang_id' => $item, 'qty' => 20]);
+        DB::table('stok_barang')->where('barang_id', $item)->update(['qty_available' => 70, 'qty_reserved' => 30]);
+        DB::table('stok_kartu')->insert(['cabang_id' => $this->palembang, 'barang_id' => $item, 'gudang_id' => $warehouse,
+            'trx_type' => 'sales_order', 'trx_id' => $otherOrder, 'doc_no' => 'EXP-OTHER', 'trx_at' => now(), 'qty_in' => 0, 'qty_out' => 20, 'balance' => 70]);
+        request()->attributes->set(\App\Support\BranchData::REQUEST_ATTRIBUTE, $this->palembang);
+        $service = app(\App\Support\ExpireSalesOrderDrafts::class);
+        $this->assertSame(['expired' => 1, 'failed' => 0], $service->currentBranch());
+        $this->assertNotNull(DB::table('sales_order_head')->where('id', $order)->value('deleted_at'));
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'draft']);
+        $this->assertDatabaseHas('sales_order_detail', ['sales_order_head_id' => $order, 'qty' => 10]);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'gudang_id' => $warehouse, 'qty_available' => 80, 'qty_reserved' => 20]);
+        $this->assertDatabaseMissing('stok_kartu', ['trx_type' => 'sales_order', 'trx_id' => $order]);
+        $this->assertDatabaseHas('user_activity_logs', ['document_id' => $order, 'kind' => 'system', 'status' => 'expired', 'action' => 'Expired SO otomatis (Sistem, 12 jam)']);
+        $this->assertSame(['expired' => 0, 'failed' => 0], $service->currentBranch());
+        $this->assertDatabaseCount('user_activity_logs', 1);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 80, 'qty_reserved' => 20]);
+        $this->assertDatabaseHas('stok_kartu', ['trx_type' => 'sales_order', 'trx_id' => $otherOrder, 'qty_out' => 20]);
+    }
+
+    public function test_cleanup_preserves_newer_drafts_non_draft_orders_and_any_linked_do(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        [$fresh] = $this->expiryFixture($this->palembang, now()->subHours(12)->addSecond());
+        $protected = [$fresh];
+        foreach (['approved', 'post', 'pending', 'cancelled'] as $status) {
+            [$id] = $this->expiryFixture($this->palembang, now()->subDays(2));
+            DB::table('sales_order_head')->where('id', $id)->update(['status' => $status]);
+            $protected[] = $id;
+        }
+        [$linked] = $this->expiryFixture($this->palembang, now()->subDays(2));
+        DB::table('delivery_head')->insert(['sales_order_head_id' => $linked, 'cabang_id' => $this->palembang, 'doc_no' => 'DO-EXP-PROTECTED', 'status' => 'draft', 'deleted_at' => now()]);
+        $protected[] = $linked;
+        request()->attributes->set(\App\Support\BranchData::REQUEST_ATTRIBUTE, $this->palembang);
+        $this->assertSame(['expired' => 0, 'failed' => 0], app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch());
+        $this->assertSame(count($protected), DB::table('sales_order_head')->whereIn('id', $protected)->whereNull('deleted_at')->count());
+    }
+
+    public function test_expiry_command_dry_run_is_read_only_and_global_cleanup_restores_branch_context(): void
+    {
+        [$palembang, $palembangItem] = $this->expiryFixture($this->palembang, now()->subHours(13));
+        [$jakarta, $jakartaItem] = $this->expiryFixture($this->jakarta, now()->subHours(13));
+        request()->attributes->set(\App\Support\BranchData::REQUEST_ATTRIBUTE, $this->palembang);
+        $this->artisan('sales-orders:expire-drafts', ['--dry-run' => true])->expectsOutput('Eligible drafts: 2; failed: 0')->assertSuccessful();
+        $this->assertNull(DB::table('sales_order_head')->where('id', $palembang)->value('deleted_at'));
+        $this->assertNull(DB::table('sales_order_head')->where('id', $jakarta)->value('deleted_at'));
+        $service = app(\App\Support\ExpireSalesOrderDrafts::class);
+        $this->assertSame(['expired' => 1, 'failed' => 0], $service->currentBranch());
+        $this->assertNull(DB::table('sales_order_head')->where('id', $jakarta)->value('deleted_at'));
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $jakartaItem, 'qty_available' => 90, 'qty_reserved' => 10]);
+        $this->assertSame(['expired' => 1, 'failed' => 0], $service->allBranches());
+        $this->assertSame($this->palembang, \App\Support\BranchData::id());
+        foreach ([$palembangItem, $jakartaItem] as $item) {
+            $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 100, 'qty_reserved' => 0]);
+        }
+    }
+
+    public function test_expiry_failure_rolls_back_stock_release_and_soft_delete_together(): void
+    {
+        [$order, $item] = $this->expiryFixture($this->palembang, now()->subHours(13));
+        request()->attributes->set(\App\Support\BranchData::REQUEST_ATTRIBUTE, $this->palembang);
+        DB::unprepared("CREATE TRIGGER reject_expiry BEFORE UPDATE ON sales_order_head WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'test expiry rollback'); END");
+        $this->assertSame(['expired' => 0, 'failed' => 1], app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch());
+        $this->assertNull(DB::table('sales_order_head')->where('id', $order)->value('deleted_at'));
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 90, 'qty_reserved' => 10]);
+        $this->assertDatabaseHas('stok_kartu', ['trx_type' => 'sales_order', 'trx_id' => $order, 'qty_out' => 10]);
+        $this->assertSame($this->palembang, \App\Support\BranchData::id());
+    }
+
+    public function test_sales_order_requests_expire_stale_drafts_before_stock_validation_and_approval(): void
+    {
+        [$order, $item] = $this->expiryFixture($this->palembang, now()->subHours(13));
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $this->post(route('sales-orders.bulk-status'), ['ids' => [$order], 'status' => 'approved'] + $this->statusCredentials())->assertSessionHasErrors('ids.0');
+        $this->assertNotNull(DB::table('sales_order_head')->where('id', $order)->value('deleted_at'));
+        $this->assertDatabaseHas('sales_order_head', ['id' => $order, 'status' => 'draft']);
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 100, 'qty_reserved' => 0]);
+        $this->get(route('sales-orders.edit', $order))->assertNotFound();
+        $this->get(route('sales-orders.create'))->assertOk()->assertViewHas('availableStock', [$item => 100.0]);
+    }
+
+    private function expiryFixture(int $branchId, $createdAt): array
+    {
+        $suffix = Str::upper(Str::random(10));
+        $customer = DB::table('customer')->insertGetId(['cabang_id' => $branchId, 'kode' => 'EC-'.$suffix, 'nama' => 'Customer Expiry']);
+        $item = DB::table('barang')->insertGetId(['cabang_id' => $branchId, 'sku' => 'EI-'.$suffix, 'nama' => 'Barang Expiry', 'isi1' => 1]);
+        $warehouse = DB::table('gudang')->where('kode', 'GDG-M01')->value('id')
+            ?? DB::table('gudang')->insertGetId(['kode' => 'GDG-M01', 'nama' => 'Master 01', 'cabang_id' => $this->palembang]);
+        if ($branchId !== $this->palembang) {
+            DB::table('gudang_cabang')->insertOrIgnore(['gudang_id' => $warehouse, 'cabang_id' => $branchId]);
+        }
+        $owner = $this->account('Salesman', $branchId);
+        $order = DB::table('sales_order_head')->insertGetId(['cabang_id' => $branchId, 'customer_id' => $customer,
+            'doc_no' => 'SO-EXP-'.$suffix, 'status' => 'draft', 'created_by' => $owner->id, 'created_at' => $createdAt, 'updated_at' => $createdAt]);
+        DB::table('sales_order_detail')->insert(['sales_order_head_id' => $order, 'barang_id' => $item, 'qty' => 10]);
+        DB::table('stok_barang')->insert(['cabang_id' => $branchId, 'barang_id' => $item, 'gudang_id' => $warehouse, 'qty_available' => 90, 'qty_reserved' => 10]);
+        DB::table('stok_kartu')->insert(['cabang_id' => $branchId, 'barang_id' => $item, 'gudang_id' => $warehouse,
+            'trx_type' => 'sales_order', 'trx_id' => $order, 'doc_no' => 'EXP-'.$suffix, 'trx_at' => $createdAt, 'qty_in' => 0, 'qty_out' => 10, 'balance' => 90]);
+
+        return [$order, $item, $warehouse];
     }
 
     private function statusCredentials(): array
@@ -1265,6 +1597,202 @@ class BranchIsolationTest extends TestCase
         }
 
         return $result;
+    }
+
+    public function test_invoice_drafts_share_the_load_quota_and_duplicate_submission_is_rejected(): void
+    {
+        $fixture = $this->invoiceCapacityFixture();
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $invoice = $this->createCapacityInvoice($fixture['payload']);
+        $this->post(route('sales-invoices.store'), $fixture['payload'])->assertSessionHasErrors('details');
+        $this->assertSame(1, DB::table('sales_invoice_head')->count());
+        $this->assertSame(1, DB::table('sales_invoice_detail')->count());
+        $this->assertSame(0, DB::table('stok_kartu')->count());
+        $this->assertDatabaseHas('sales_invoice_head', ['id' => $invoice, 'payment_status' => 'draft']);
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $fixture['warehouse'], 'qty_available' => 10]);
+        $this->actingAs($this->account('Finance', $this->jakarta))->post(route('sales-invoices.store'), $fixture['payload'])->assertSessionHasErrors('load_barang_head_id');
+        $this->actingAs($this->account('Warehouse', $this->palembang))->post(route('sales-invoices.store'), $fixture['payload'])->assertForbidden();
+    }
+
+    public function test_partial_invoices_exclude_themselves_on_edit_and_cancel_or_delete_releases_quota(): void
+    {
+        $fixture = $this->invoiceCapacityFixture();
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $payload = $fixture['payload'];
+        $payload['details'][0]['qty'] = 6;
+        $first = $this->createCapacityInvoice($payload);
+        $payload['details'][0]['qty'] = 4;
+        $second = $this->createCapacityInvoice($payload);
+        $payload['details'][0]['qty'] = 6;
+        $this->put(route('sales-invoices.update', $first), $payload)->assertSessionHasNoErrors();
+        $payload['details'][0]['qty'] = 7;
+        $this->put(route('sales-invoices.update', $first), $payload)->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('sales_invoice_detail', ['sales_invoice_head_id' => $first, 'qty' => 6]);
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$first], 'payment_status' => 'cancelled'])->assertSessionHasNoErrors();
+        $payload['details'][0]['qty'] = 6;
+        $this->createCapacityInvoice($payload);
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$first], 'payment_status' => 'draft'])->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('sales_invoice_head', ['id' => $first, 'payment_status' => 'cancelled']);
+        $this->delete(route('sales-invoices.destroy', $second))->assertSessionHasNoErrors();
+        $payload['details'][0]['qty'] = 4;
+        $this->createCapacityInvoice($payload);
+        $payload['details'][0]['qty'] = 0.01;
+        $this->post(route('sales-invoices.store'), $payload)->assertSessionHasErrors('details');
+        $this->assertEquals(10, DB::table('sales_invoice_detail')->join('sales_invoice_head as head', 'head.id', '=', 'sales_invoice_detail.sales_invoice_head_id')
+            ->whereNull('head.deleted_at')->where('head.payment_status', '!=', 'cancelled')->sum('qty'));
+    }
+
+    public function test_moving_draft_invoice_checks_destination_quota_and_releases_original_load(): void
+    {
+        $original = $this->invoiceCapacityFixture();
+        $destination = $this->invoiceCapacityFixture();
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $payload = $original['payload'];
+        $payload['details'][0]['qty'] = 6;
+        $invoice = $this->createCapacityInvoice($payload);
+        $payload = $destination['payload'];
+        $payload['details'][0]['qty'] = 4;
+        $this->createCapacityInvoice($payload);
+        $payload['details'][0]['qty'] = 7;
+        $this->put(route('sales-invoices.update', $invoice), $payload)->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('sales_invoice_head', ['id' => $invoice, 'load_barang_head_id' => $original['load']]);
+        $this->assertDatabaseHas('sales_invoice_detail', ['sales_invoice_head_id' => $invoice, 'sales_order_detail_id' => $original['source'], 'qty' => 6]);
+        $payload['details'][0]['qty'] = 6;
+        $this->put(route('sales-invoices.update', $invoice), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sales_invoice_head', ['id' => $invoice, 'load_barang_head_id' => $destination['load']]);
+        $this->createCapacityInvoice($original['payload']);
+        $payload['details'][0]['qty'] = 0.01;
+        $this->post(route('sales-invoices.store'), $payload)->assertSessionHasErrors('details');
+    }
+
+    public function test_invoice_quota_combines_same_sku_across_different_price_lines(): void
+    {
+        $fixture = $this->invoiceCapacityFixture();
+        DB::table('sales_order_detail')->where('id', $fixture['source'])->update(['qty' => 6]);
+        $order = DB::table('sales_order_detail')->where('id', $fixture['source'])->value('sales_order_head_id');
+        $otherLine = DB::table('sales_order_detail')->insertGetId(['sales_order_head_id' => $order, 'barang_id' => $fixture['item'], 'qty' => 6, 'unit_price' => 200, 'dpp' => 1200]);
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $payload = $fixture['payload'];
+        $payload['details'][0]['qty'] = 6;
+        $this->createCapacityInvoice($payload);
+        $payload['details'][0]['sales_order_detail_id'] = $otherLine;
+        $payload['details'][0]['qty'] = 5;
+        $this->post(route('sales-invoices.store'), $payload)->assertSessionHasErrors('details');
+        $payload['details'][0]['qty'] = 4;
+        $this->createCapacityInvoice($payload);
+        $this->assertEquals(10, DB::table('sales_invoice_detail')->sum('qty'));
+        $this->assertEquals(1400, DB::table('sales_invoice_detail')->sum('dpp'));
+    }
+
+    public function test_invoice_issue_with_insufficient_loading_stock_rolls_back_and_retry_is_idempotent(): void
+    {
+        $fixture = $this->invoiceCapacityFixture();
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $payload = $fixture['payload'];
+        $payload['details'][0]['qty'] = 6;
+        $invoice = $this->createCapacityInvoice($payload);
+        DB::table('stok_barang')->where('gudang_id', $fixture['warehouse'])->update(['qty_available' => 4]);
+        $status = ['ids' => [$invoice], 'payment_status' => 'partial_paid'];
+        $this->post(route('sales-invoices.bulk-status'), $status + $this->statusCredentials())->assertSessionHasErrors('details');
+        $this->assertDatabaseHas('sales_invoice_head', ['id' => $invoice, 'payment_status' => 'draft']);
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $fixture['warehouse'], 'qty_available' => 4]);
+        $this->assertSame(0, DB::table('stok_kartu')->count());
+        $this->assertSame(0, DB::table('penjualan_head')->count());
+        DB::table('stok_barang')->where('gudang_id', $fixture['warehouse'])->update(['qty_available' => 6]);
+        $this->post(route('sales-invoices.bulk-status'), $status + $this->statusCredentials())->assertSessionHasNoErrors();
+        $this->post(route('sales-invoices.bulk-status'), $status + $this->statusCredentials())->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $fixture['warehouse'], 'qty_available' => 0]);
+        $this->assertEquals(6, DB::table('stok_kartu')->where('trx_type', 'sales_invoice')->sum('qty_out'));
+        $this->assertSame(1, DB::table('penjualan_head')->count());
+    }
+
+    public function test_legacy_overbooked_invoices_cannot_be_reactivated_in_bulk(): void
+    {
+        $fixture = $this->invoiceCapacityFixture();
+        $ids = [];
+        foreach ([1, 2] as $number) {
+            $ids[] = $invoice = DB::table('sales_invoice_head')->insertGetId([
+                'cabang_id' => $this->palembang, 'load_barang_head_id' => $fixture['load'], 'customer_id' => $fixture['customer'], 'doc_no' => 'LEGACY-'.$number, 'payment_status' => 'cancelled',
+            ]);
+            DB::table('sales_invoice_detail')->insert(['sales_invoice_head_id' => $invoice, 'sales_order_detail_id' => $fixture['source'], 'barang_id' => $fixture['item'], 'qty' => 6, 'unit_price' => 100]);
+        }
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => $ids, 'payment_status' => 'partial_paid'] + $this->statusCredentials())->assertSessionHasErrors('details');
+        $this->assertSame(2, DB::table('sales_invoice_head')->where('payment_status', 'cancelled')->count());
+        $this->assertSame(0, DB::table('stok_kartu')->count());
+        $this->assertSame(0, DB::table('penjualan_head')->count());
+        $this->assertDatabaseHas('stok_barang', ['gudang_id' => $fixture['warehouse'], 'qty_available' => 10]);
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$ids[0]], 'payment_status' => 'draft'])->assertSessionHasNoErrors();
+        $this->post(route('sales-invoices.bulk-status'), ['ids' => [$ids[1]], 'payment_status' => 'unpaid'])->assertSessionHasErrors('details');
+    }
+
+    public function test_so_cannot_use_stock_reserved_by_another_order_even_when_form_was_open_earlier(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $group = DB::table('group_customer')->insertGetId($branch + ['kode' => 'STOCK', 'nama' => 'Stock']);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'SO-GUARD', 'nama' => 'Customer', 'group_customer_id' => $group]);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'SO-GUARD', 'nama' => 'Produk Guard', 'isi1' => 1]);
+        DB::table('harga_jual')->insert($branch + ['barang_id' => $item, 'gorup_customer_id' => $group, 'harga' => 100]);
+        $this->addSalesStock($item, 10);
+        $this->actingAs($this->account('Finance', $this->palembang));
+        $this->get(route('sales-orders.create'))->assertViewHas('availableStock', [$item => 10.0]);
+        $payload = ['customer_id' => $customer, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 8, 'dpp' => 0]]];
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasNoErrors();
+        $payload['details'][0]['qty'] = 3;
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasErrors('details.0.qty');
+        $this->assertSame(1, DB::table('sales_order_head')->count());
+        $this->assertSame(1, DB::table('sales_order_detail')->count());
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 2, 'qty_reserved' => 8]);
+        $payload['details'][0]['qty'] = 2;
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 0, 'qty_reserved' => 10]);
+        $payload['details'][0]['qty'] = 0.01;
+        $this->post(route('sales-orders.store'), $payload)->assertSessionHasErrors('details.0.qty');
+        $this->assertSame(2, DB::table('sales_order_head')->count());
+    }
+
+    public function test_so_rolls_back_when_stock_drops_after_initial_validation(): void
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $group = DB::table('group_customer')->insertGetId($branch + ['kode' => 'RACE', 'nama' => 'Race']);
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => 'RACE', 'nama' => 'Customer', 'group_customer_id' => $group]);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => 'RACE', 'nama' => 'Produk', 'isi1' => 1]);
+        DB::table('harga_jual')->insert($branch + ['barang_id' => $item, 'gorup_customer_id' => $group, 'harga' => 100]);
+        $this->addSalesStock($item, 10);
+        DB::unprepared('CREATE TRIGGER consume_test_stock BEFORE INSERT ON sales_order_head BEGIN UPDATE stok_barang SET qty_available = 2; END');
+        $this->actingAs($this->account('Finance', $this->palembang))->post(route('sales-orders.store'), [
+            'customer_id' => $customer, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 8, 'dpp' => 0]],
+        ])->assertSessionHasErrors('details');
+        $this->assertSame(0, DB::table('sales_order_head')->count());
+        $this->assertSame(0, DB::table('sales_order_detail')->count());
+        $this->assertSame(0, DB::table('stok_kartu')->count());
+        $this->assertDatabaseHas('stok_barang', ['barang_id' => $item, 'qty_available' => 10, 'qty_reserved' => 0]);
+    }
+
+    private function invoiceCapacityFixture(): array
+    {
+        $branch = ['cabang_id' => $this->palembang];
+        $code = Str::upper(Str::random(8));
+        $customer = DB::table('customer')->insertGetId($branch + ['kode' => $code, 'nama' => 'Customer '.$code]);
+        $item = DB::table('barang')->insertGetId($branch + ['sku' => $code, 'nama' => 'Barang '.$code]);
+        $warehouse = DB::table('gudang')->insertGetId($branch + ['kode' => 'GDG-LD'.$code, 'nama' => 'Loading '.$code]);
+        $order = DB::table('sales_order_head')->insertGetId($branch + ['customer_id' => $customer, 'doc_no' => 'SO-'.$code, 'status' => 'post']);
+        $source = DB::table('sales_order_detail')->insertGetId(['sales_order_head_id' => $order, 'barang_id' => $item, 'qty' => 10, 'unit_price' => 100, 'dpp' => 1000]);
+        $delivery = DB::table('delivery_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'doc_no' => 'DO-'.$code, 'status' => 'post']);
+        $load = DB::table('load_barang_head')->insertGetId($branch + ['sales_order_head_id' => $order, 'delivery_head_id' => $delivery, 'gudang_id' => $warehouse, 'doc_no' => 'LD-'.$code, 'status' => 'loaded']);
+        DB::table('load_barang_do')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery]);
+        DB::table('load_barang_detail')->insert(['load_barang_head_id' => $load, 'delivery_head_id' => $delivery, 'barang_id' => $item, 'qty' => 10]);
+        DB::table('stok_barang')->insert($branch + ['barang_id' => $item, 'gudang_id' => $warehouse, 'qty_available' => 10]);
+        $payload = ['customer_id' => $customer, 'load_barang_head_id' => $load, 'payment_status' => 'draft', 'details' => [['sales_order_detail_id' => $source, 'barang_id' => $item, 'qty' => 10]]];
+
+        return compact('customer', 'item', 'warehouse', 'source', 'load', 'payload');
+    }
+
+    private function createCapacityInvoice(array $payload): int
+    {
+        $this->post(route('sales-invoices.store'), $payload)->assertSessionHasNoErrors()->assertRedirect(route('sales-invoices.index'));
+
+        return DB::table('sales_invoice_head')->where('load_barang_head_id', $payload['load_barang_head_id'])->max('id');
     }
 
     private function account(string $role, ?int $branchId): User

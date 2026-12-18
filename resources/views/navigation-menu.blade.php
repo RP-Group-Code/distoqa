@@ -16,11 +16,9 @@
     <div x-cloak x-show="sidebarOpen" x-transition.opacity class="fixed inset-0 z-40 bg-black/40 lg:hidden"
         @click="closeSidebarMobile()"></div>
 
-    <aside
+    <aside id="workspace-sidebar"
         class="fixed inset-y-0 left-0 z-50 w-72 bg-slate-900 text-slate-100 transition-transform duration-200 ease-in-out"
-        :class="[sidebarOpen ? 'translate-x-0' : '-translate-x-full', sidebarDesktopOpen ? 'lg:translate-x-0' :
-            'lg:-translate-x-full'
-        ]">
+        :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
         <div class="flex h-full flex-col">
             <div class="flex h-16 items-center justify-between border-b border-slate-800 px-5">
                 <a href="{{ $hasEnabledTwoFactor ? route('dashboard') : route('twofactor.setup') }}"
@@ -42,7 +40,7 @@
                 $profileMenuActive =
                     request()->routeIs('profile.*') || request()->routeIs('twofactor.setup', 'twofactor.setup.*');
                 $teamsMenuActive = request()->routeIs('teams.show') || request()->routeIs('teams.create');
-                $humanCapitalMenuActive = request()->routeIs('human-capital.*');
+                $humanCapitalMenuActive = request()->routeIs('human-capital.*', 'user-logs.*');
                 $barangMenuActive =
                     request()->routeIs('items.*') ||
                     request()->routeIs('item-groups.*') ||
@@ -77,6 +75,13 @@
 
             <nav x-data="{
                 query: '',
+                placePopup(event) {
+                    const row = event.target.closest('li[data-label]');
+                    if (!row || document.documentElement.dataset.sidebar !== 'compact') return;
+                    const height = 40 + (row.querySelector('ul')?.offsetHeight || 0);
+                    const top = Math.min(row.getBoundingClientRect().top, Math.max(0, window.innerHeight - height));
+                    row.style.setProperty('--popup-top', top + 'px');
+                },
                 normalize(value) {
                     return String(value || '').toLowerCase().trim();
                 },
@@ -92,7 +97,7 @@
             
                     return labels.some((label) => this.normalize(label).includes(keyword));
                 },
-            }" class="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+            }" @mouseover="placePopup($event)" @focusin="placePopup($event)" class="flex-1 space-y-4 overflow-y-auto px-3 py-4">
                 <div>
                     <label for="sidebar-menu-search" class="sr-only">Cari menu</label>
                     <div class="relative px-3">
@@ -111,14 +116,14 @@
 
                 <ul class="space-y-1">
                     @if ($hasEnabledTwoFactor)
-                        <li x-show="matches(['Dashboard'])">
+                        <li data-label="Dashboard" data-short="Da" x-show="matches(['Dashboard'])">
                             <a href="{{ route('dashboard') }}"
                                 class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('dashboard') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                                 <span>Dashboard</span>
                             </a>
                         </li>
                         @php($canImport = (bool) \App\Support\MasterImport\Catalog::available($authUser))
-                        <li x-data="{ open: @js(request()->routeIs('master-imports.*', 'branch-transactions.*')) }"
+                        <li data-label="Administrasi Log Data" data-short="Ad" x-data="{ open: @js(request()->routeIs('master-imports.*', 'branch-transactions.*')) }"
                             x-show="matches(['Administrasi Log Data','Import Master Data','Transaksi Cabang','Riwayat Import'])"
                             x-effect="if (hasQuery()) open = true">
                             <button type="button" @click="open = !open" :aria-expanded="open"
@@ -136,7 +141,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $isAdmin)
-                        <li x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }"
+                        <li data-label="Customer &amp; Supplier" data-short="CS" x-data="{ open: {{ $supplierMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman'])"
                             x-effect="if (hasQuery()) { open = matches(['Customer & Supplier', 'Supplier', 'Group Customer', 'Customer', 'Salesman']) }">
                             <button type="button"
@@ -176,7 +181,7 @@
                                 </li>
                             </ul>
                         </li>
-                        <li x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }"
+                        <li data-label="Barang" data-short="Ba" x-data="{ open: {{ $barangMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang'])"
                             x-effect="if (hasQuery()) { open = matches(['Barang', 'Data Barang', 'Group Barang', 'Jenis Barang', 'Satuan Barang']) }">
                             <button type="button"
@@ -220,7 +225,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
+                        <li data-label="Pembelian" data-short="Pb" x-data="{ open: {{ $pembelianMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli'])"
                             x-effect="if (hasQuery()) { open = matches(['Pembelian', 'Purchase Order', 'Invoice Pembelian', 'Data Pembelian', 'Harga Beli']) }">
                             <button type="button"
@@ -264,7 +269,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessOperations)
-                        <li x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }" x-show="matches(['Mobil', 'Data Mobil', 'Jenis Mobil'])"
+                        <li data-label="Mobil" data-short="Mo" x-data="{ open: {{ $mobilMenuActive ? 'true' : 'false' }} }" x-show="matches(['Mobil', 'Data Mobil', 'Jenis Mobil'])"
                             x-effect="if (hasQuery()) { open = matches(['Mobil', 'Data Mobil', 'Jenis Mobil']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $mobilMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -295,7 +300,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && ($canAccessWarehouseMaster || $canAccessLoadAndDelivery))
-                        <li x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }"
+                        <li data-label="Gudang" data-short="Gu" x-data="{ open: {{ $gudangMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order'])"
                             x-effect="if (hasQuery()) { open = matches(['Gudang', 'Master Gudang', 'Good Stok', 'Bad Stok', 'Retur Stock', 'Saldo Stok', 'Stok Kartu', 'Load Gudang Barang', 'Delivery Order']) }">
                             <button type="button"
@@ -371,7 +376,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }"
+                        <li data-label="Penjualan" data-short="Pj" x-data="{ open: {{ $penjualanMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual'])"
                             x-effect="if (hasQuery()) { open = matches(['Penjualan', 'Sales Order', 'Sales Invoice', 'Data Penjualan', 'Harga Jual']) }">
                             <button type="button"
@@ -415,7 +420,7 @@
                     @endif
 
                     @if ($hasEnabledTwoFactor && $canAccessFinance)
-                        <li x-data="{ open: {{ request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*') ? 'true' : 'false' }} }" x-show="matches(['Finance', 'Piutang', 'Hutang'])"
+                        <li data-label="Finance" data-short="Fi" x-data="{ open: {{ request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*') ? 'true' : 'false' }} }" x-show="matches(['Finance', 'Piutang', 'Hutang'])"
                             x-effect="if (hasQuery()) { open = matches(['Finance', 'Piutang', 'Hutang']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ request()->routeIs('penjualans.*') || request()->routeIs('pembelians.*') ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -446,9 +451,9 @@
                         </li>
                     @endif
                     @if ($hasEnabledTwoFactor && $isAdmin)
-                        <li x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
-                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal'])"
-                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal']) }">
+                        <li data-label="Managed Human Capital" data-short="HC" x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
+                            x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal', 'Log User', 'Log Aktivitas User'])"
+                            x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Mutasi Pegawai', 'Rotasi', 'Vertikal', 'Log User', 'Log Aktivitas User']) }">
                             <button type="button" @click="open = !open" :aria-expanded="open"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $humanCapitalMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                                 <span>Managed Human Capital</span>
@@ -467,10 +472,14 @@
                                         </li>
                                     @endif
                                 @endforeach
+                                <li x-show="matches(['Log User', 'Log Aktivitas User'])">
+                                    <a href="{{ route('user-logs.index') }}"
+                                        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('user-logs.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">Log Aktivitas User</a>
+                                </li>
                             </ul>
                         </li>
                     @endif
-                    <li x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }" x-show="matches(['Profile', 'Settings', 'Two Factor Setup'])"
+                    <li data-label="Profile" data-short="Pr" x-data="{ open: {{ $profileMenuActive ? 'true' : 'false' }} }" x-show="matches(['Profile', 'Settings', 'Two Factor Setup'])"
                         x-effect="if (hasQuery()) { open = matches(['Profile', 'Settings', 'Two Factor Setup']) }">
                         <button type="button"
                             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $profileMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -502,7 +511,7 @@
                         $hasEnabledTwoFactor &&
                             Laravel\Jetstream\Jetstream::hasTeamFeatures() &&
                             $authUser?->isPowerAdmin())
-                        <li x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }" x-show="matches(['Teams Group', 'Kelola Grup', 'Buat Grup'])"
+                        <li data-label="Teams Group" data-short="TG" x-data="{ open: {{ $teamsMenuActive ? 'true' : 'false' }} }" x-show="matches(['Teams Group', 'Kelola Grup', 'Buat Grup'])"
                             x-effect="if (hasQuery()) { open = matches(['Teams Group', 'Kelola Grup', 'Buat Grup']) }">
                             <button type="button"
                                 class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition {{ $teamsMenuActive ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
@@ -553,9 +562,9 @@
 
                 <form method="POST" action="{{ route('logout') }}" class="mt-4">
                     @csrf
-                    <button type="submit"
+                    <button type="submit" aria-label="Log Out" title="Log Out"
                         class="inline-flex w-full items-center justify-center rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-900 transition hover:bg-white">
-                        Log Out
+                        <span class="logout-full">Log Out</span><span class="logout-short" aria-hidden="true">↪</span>
                     </button>
                 </form>
             </div>

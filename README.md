@@ -21,6 +21,52 @@ Watcher mengikuti `.dockerignore`, sehingga `.env`, dependency lokal, cache, sto
 
 Migration tetap dijalankan secara manual setelah kode migration tersedia di container. Jika konfigurasi Compose atau `.env.docker` berubah, hentikan dan jalankan kembali perintah watcher. Untuk menjalankan aplikasi tanpa watcher, gunakan perintah Compose biasa dengan `compose.yaml`.
 
+## Pemenuhan Sales Order
+
+SO menampilkan **Status Dokumen** (Draft, Approved, Cancelled) dan **Status Pemenuhan** yang dihitung dari konfirmasi penerimaan per detail barang. Klik status pemenuhan pada daftar SO untuk melihat qty dipesan, diterima, dan sisa, serta mencatat penerimaan per DO/muatan yang sudah loaded. Waktu penerimaan diisi dalam WIB; penerima, user pencatat, catatan, dan detail qty disimpan sebagai riwayat yang tidak menyediakan edit/hapus.
+
+Satu SO dapat memiliki beberapa DO. Alokasi seluruh DO aktif, termasuk Draft, tidak boleh melebihi qty SO. Setelah DO Post, kuota SO mengikuti qty aktual pada muatan aktif; qty yang tidak jadi dimuat dapat dialokasikan ke DO susulan. DO tidak lagi otomatis mengubah SO menjadi Post. Data SO lama berstatus Post tetap terkunci dan ditampilkan sebagai Approved (legacy post); tidak dianggap terpenuhi tanpa catatan penerimaan. Status pemenuhan tidak mengikuti pembayaran atau habisnya reserved. Muatan yang sudah memiliki penerimaan tidak dapat diedit, dibatalkan, atau dihapus.
+
+Jalankan migration khusus sebelum memakai konfirmasi:
+
+```sh
+php artisan migrate --path=database/migrations/2026_12_13_000001_create_delivery_receipts.php
+```
+
+Penerimaan tahap ini mencatat progres SO, tidak mengubah mekanisme mutasi stok/invoice atau menyediakan pembatalan sisa dan koreksi retur. Reservasi SO yang sudah ada tetap dipertahankan. Konfirmasi tidak mengisi ulang penerimaan transaksi lama secara otomatis. Akses mengikuti Admin/Power Admin dan role Finance/Operations/Warehouse, dalam cabang akun; aksi berhasil masuk Log Aktivitas User.
+
+## Log Aktivitas User
+
+Menu **Managed Human Capital → Log Aktivitas User** tersedia untuk Admin/Power Admin dan dibatasi pada cabang akun. Tabel menampilkan User (username), Nama, Last Transaksi (nomor dokumen), Last Action, Last Logon, Last Logout, Last Latitude, Last Longitude, Last Battery, dan Total Runtime. Klik user untuk melihat riwayat aksi serta sesi; waktu ditampilkan dalam WIB. Data riwayat tidak menyediakan endpoint edit/hapus.
+
+- Login/logout mengikuti event autentikasi Laravel, termasuk login Fortify dengan 2FA. Perubahan ID sesi saat login tetap menggunakan satu catatan sesi. Sesi yang sudah berjalan sebelum fitur ini tersedia mulai dihitung sejak pertama teramati; waktu login terdahulu tidak ditebak.
+- Runtime adalah penjumlahan durasi tiap sesi dari mulai dicatat/login sampai logout atau batas timeout `session.lifetime`, bukan jam kerja aktif. Beberapa tab yang memakai sesi browser sama tidak menggandakan durasi; perangkat/sesi login yang berbeda dijumlahkan. Tab terlihat mengirim heartbeat sekitar 60 detik sekali, sehingga sesi tetap hidup saat aplikasi terbuka. Setelah komunikasi berhenti, durasi dibatasi pada waktu komunikasi terakhir + timeout. Menutup tab tidak diperlakukan sebagai logout eksplisit; Last Logout tetap kosong jika belum ada event logout.
+- Aksi berhasil dicatat sebagai `Created SO`, `Updated SO`, `Deleted DO`, `Updated Status SO`, dan sebagainya. Cakupan: SO desktop/mobile, DO, Load Barang, Sales Invoice, Penjualan, PO, Purchase Invoice, Good/Bad/Retur Stock, serta Saldo Stok. Last Transaksi/Last Action merujuk pada transaksi terakhir, sementara login/logout tersedia pada kolom khusus dan riwayat. Aksi otomatis pada dokumen turunan tidak menggantikan label aksi pengguna pada dokumen utama. Validasi gagal, akses ditolak, atau transaksi rollback tidak dicatat sebagai aksi berhasil. Data log hanya menyimpan identitas, label aksi, referensi dokumen, status, serta waktu; password, OTP, token autentikasi, dan isi form tidak disalin.
+- Lokasi hanya dikirim setelah pengguna memilih **Bagikan lokasi** dan mengizinkan akses browser. **Hentikan berbagi** menghentikan pengiriman berikutnya, tanpa menghapus catatan terakhir. Baterai dikirim jika API browser mendukungnya. Lokasi/baterai yang tidak tersedia ditampilkan demikian, bukan diisi nol. Metadata perangkat merupakan laporan browser yang dapat berbeda antar perangkat dan bukan bukti posisi fisik; akses lokasi memerlukan secure context seperti HTTPS/localhost.
+- Penyimpanan terpisah: `user_activity_sessions` dan `user_activity_logs`. Pencatatan aktif setelah migration tersedia dan tidak mengisi ulang transaksi/login lama. Kegagalan penyimpanan log dilaporkan di server tanpa membuat transaksi bisnis yang sudah committed terlihat gagal.
+
+Migration terarah setelah kode baru tersedia (tidak perlu seeder):
+
+```bash
+php artisan migrate --path=database/migrations/2026_12_12_000001_create_user_activity_tables.php
+```
+
+Pengujian memakai SQLite in-memory, tanpa mengubah database project:
+
+```bash
+DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan test tests/Feature/UserActivityLogTest.php
+```
+
+Uji manual: login/logout lalu periksa waktu dan runtime sebagai Admin; buat/edit SO dan DO termasuk perubahan status; pastikan permintaan gagal tidak menambah aksi berhasil. Coba akun cabang lain dan role non-admin, izinkan/tolak lokasi, serta periksa fallback browser tanpa Battery API.
+
+## Validasi Stok SO dan Tagihan Muatan
+
+- Sales Order ditolak jika total barang yang sama pada seluruh baris, setelah konversi kemasan ke satuan dasar, melebihi stok tersedia pada `GDG-M01` cabang akun. Form desktop/mobile menonaktifkan tombol simpan dan memblokir submit saat kekurangan diketahui. Backend tetap memvalidasi kembali dan mengunci saldo saat reservasi; stok yang sudah direservasi SO lain tidak dapat dipakai. Jika reservasi gagal, dokumen SO beserta detailnya dibatalkan dalam transaksi database.
+- Total kuantitas invoice aktif untuk customer dan muatan yang sama tidak boleh melebihi jumlah SO asal maupun jumlah yang dimuat. Semua status selain `cancelled` dihitung, **termasuk draft**; invoice yang dihapus tidak dihitung. Edit mengecualikan invoice sendiri. Pembatalan/penghapusan melepaskan kuota tagihan; pengaktifan kembali dan perubahan status massal memvalidasi kuota secara atomik. Baris SKU yang sama dengan harga berbeda tetap dibatasi oleh total muatan barang dari SO tersebut.
+- Proses tambah/edit/hapus/perubahan status invoice mengunci muatan dengan urutan ID yang konsisten sebelum memproses invoice. Pembacaan kuota memakai locking read agar melihat invoice terbaru. Pengeluaran stok invoice ditolak jika saldo loading tidak mencukupi, tanpa memotong kekurangan menjadi nol. Invoice lama yang sudah berlebih perlu diperiksa/dibatalkan terlebih dahulu; pembaruan ini tidak mengubah data lama secara otomatis.
+
+Uji terarah: `DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan test tests/Feature/BranchIsolationTest.php`. Uji manual: muatan 10 unit hanya menerima invoice total 10 (misalnya 6 + 4); draft tambahan ditolak. SO dengan stok 10 menerima pesanan 8, kemudian menolak pesanan lain sebanyak 3. Tidak ada migration atau seeder baru.
+
 ## Dashboard Analytics
 
 Dashboard desktop menampilkan kartu Penjualan, Pembelian, Load Barang, Piutang, dan Hutang sesuai role serta cabang akun. Admin/Power Admin melihat kelimanya, Finance melihat data keuangan, dan Operations/Warehouse melihat Load Barang. Workspace mobile Salesman/Driver tetap mengikuti alur existing.

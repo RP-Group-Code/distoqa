@@ -112,7 +112,7 @@
             <thead class="bg-gray-50">
                 <tr>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Barang</th>
-                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty SO</th>
+                    <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Sisa Qty SO untuk DO</th>
                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Qty Kirim</th>
                 </tr>
             </thead>
@@ -144,7 +144,7 @@
 
 @if ($salesOrders->isEmpty())
     <div class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
-        Belum ada Sales Order yang tersedia. Pilih SO berstatus Approved yang belum digunakan pada Delivery Order.
+        Belum ada Sales Order yang tersedia. Pilih SO berstatus Approved yang masih memiliki sisa qty belum dialokasikan ke DO.
     </div>
 @endif
 

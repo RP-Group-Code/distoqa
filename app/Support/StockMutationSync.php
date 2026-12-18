@@ -245,6 +245,10 @@ class StockMutationSync
             if ($trxType === 'warehouse_load' && ($available < 0 || $reserved < 0)) {
                 throw ValidationException::withMessages(['details' => 'Mutasi muatan gagal. Periksa stok reservasi gudang asal dan sisa stok di gudang loading.']);
             }
+            if ($trxType === 'sales_invoice' && $available < 0) {
+                $item = $stock->item?->nama ?? "ID {$stock->barang_id}";
+                throw ValidationException::withMessages(['details' => "Stok loading {$item} tidak mencukupi untuk tagihan ini. Periksa sisa muatan dan invoice lain."]);
+            }
             $stock->update(['qty_available' => max(0, $available), 'qty_reserved' => max(0, $reserved)]);
         }
 

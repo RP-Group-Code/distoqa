@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BadStockController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\BranchTransactionController;
 use App\Http\Controllers\MasterImportController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\CarController;
 use App\Http\Controllers\CarTypeController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\DeliveryReceiptController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeTransferController;
 use App\Http\Controllers\GoodStockController;
@@ -68,7 +70,10 @@ Route::middleware([
             Route::resource('transfers', EmployeeTransferController::class)->only(['index', 'create', 'store']);
         });
 
+        Route::view('/profil-saya', 'profile.detail')->name('profile.detail');
         Route::get('/dashboard', [BranchTransactionController::class, 'dashboard'])->name('dashboard');
+        Route::get('administrasi-log-data/log-user', [AuditLogController::class, 'index'])->middleware('role.access')->name('user-logs.index');
+        Route::post('user-activity/heartbeat', [AuditLogController::class, 'heartbeat'])->middleware('throttle:30,1')->name('user-activity.heartbeat');
 
         Route::prefix('mobile')->name('mobile.')->middleware('can:use-mobile-workspace')->group(function () {
             Route::get('/', [MobileWorkspaceController::class, 'dashboard'])->name('dashboard');
@@ -207,6 +212,11 @@ Route::middleware([
             ->except(['show'])
             ->parameters(['load-barang-gudang' => 'load_barang_gudang'])
             ->names('warehouse-loads');
+
+        Route::get('sales-order/{salesOrder}/pemenuhan', [DeliveryReceiptController::class, 'show'])
+            ->middleware('role.access:finance,operations,warehouse')->name('sales-orders.fulfillment');
+        Route::post('sales-order/{salesOrder}/penerimaan', [DeliveryReceiptController::class, 'store'])
+            ->middleware('role.access:finance,operations,warehouse')->name('delivery-receipts.store');
 
         Route::post('delivery-order/bulk-status', [DeliveryController::class, 'bulkUpdateStatus'])
             ->middleware(['role.access:operations,warehouse', ConfirmTransactionStatus::class])

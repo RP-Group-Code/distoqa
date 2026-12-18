@@ -4,7 +4,7 @@
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-5">
                     <h1 class="text-xl font-semibold text-gray-900">Saldo Stok</h1>
-                    <p class="text-sm text-gray-500">Ketersediaan barang pada setiap gudang di master gudang</p>
+                    <p class="text-sm text-gray-500">Semua qty menggunakan satuan terkecil barang. Stok tersedia belum termasuk qty reserved; SO mengambil stok dari GDG-M01.</p>
                 </div>
 
                 @if (session('success'))
@@ -63,6 +63,7 @@
                                         @if ($stock->item?->sku)
                                             <div class="text-xs text-gray-500">{{ $stock->item->sku }}</div>
                                         @endif
+                                        <div class="text-xs text-gray-500">Satuan terkecil: {{ $stock->item?->satuan1?->nama ?? 'Belum diatur' }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $stock->warehouse?->kode ?: '-' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-700">{{ $stock->warehouse?->nama ?: '-' }}</td>
@@ -93,7 +94,7 @@
             <div class="mt-10 rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-4">
                     <h2 class="text-lg font-semibold text-gray-900">Subtotal Stok Per Barang</h2>
-                    <p class="text-sm text-gray-500">Jumlah stok tersedia dan reserved pada gudang sesuai filter.</p>
+                    <p class="text-sm text-gray-500">Jumlah stok tersedia dan reserved pada gudang sesuai filter, dalam satuan terkecil setiap barang.</p>
                 </div>
 
                 <div class="overflow-x-auto">
@@ -118,6 +119,7 @@
                                         @if ($stockSubtotal->item?->sku)
                                             <div class="text-xs text-gray-500">{{ $stockSubtotal->item->sku }}</div>
                                         @endif
+                                        <div class="text-xs text-gray-500">Satuan terkecil: {{ $stockSubtotal->item?->satuan1?->nama ?? 'Belum diatur' }}</div>
                                     </td>
                                     <td data-quantity="{{ $stockSubtotal->subtotal_qty }}" class="px-4 py-3 text-sm font-medium text-gray-900">{{ number_format((float) $stockSubtotal->subtotal_qty, 2, ',', '.') }}</td>
                                     @foreach ($warehouses as $warehouse)

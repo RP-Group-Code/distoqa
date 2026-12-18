@@ -30,6 +30,7 @@ class SalesOrderController extends Controller
 
     public function index(): View
     {
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
         $detailTotals = DB::table('sales_order_detail')
             ->selectRaw("
                 sales_order_head_id,
@@ -42,7 +43,7 @@ class SalesOrderController extends Controller
             ->groupBy('sales_order_head_id');
 
         $salesOrders = SalesOrder::query()
-            ->with(['customer'])
+            ->with(['customer', 'details'])
             ->leftJoinSub($detailTotals, 'detail_totals', function ($join) {
                 $join->on('detail_totals.sales_order_head_id', '=', 'sales_order_head.id');
             })
@@ -54,13 +55,15 @@ class SalesOrderController extends Controller
             ->selectRaw('COALESCE(detail_totals.grand_total, 0) as grand_total')
             ->latest()
             ->get();
-        $statusOptions = ['draft', 'approved', 'pending', 'cancelled', 'post'];
+        $statusOptions = ['draft', 'approved', 'cancelled'];
+        $fulfillment = \App\Support\SalesOrderFulfillment::stockProgress($salesOrders);
 
-        return view('sales-orders.index', compact('salesOrders', 'statusOptions'));
+        return view('sales-orders.index', compact('salesOrders', 'statusOptions', 'fulfillment'));
     }
 
     public function create(): View
     {
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
         return view('sales-orders.create', array_merge(
             ['docNo' => $this->generateDocNo()],
             $this->formOptions()
@@ -69,6 +72,7 @@ class SalesOrderController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
         $validated = $this->validateSalesOrder($request);
 
         DB::transaction(function () use ($validated): void {
@@ -95,6 +99,9 @@ class SalesOrderController extends Controller
             MobileWorkspace::salesOrders(request()->user())->findOrFail($salesOrder->getKey());
         }
 
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
+        $salesOrder = SalesOrder::query()->findOrFail($salesOrder->getKey());
+
         TransactionEditLock::ensureEditable($salesOrder->status);
 
         return view('sales-orders.edit', array_merge(
@@ -108,6 +115,7 @@ class SalesOrderController extends Controller
 
     public function update(Request $request, SalesOrder $salesOrder): RedirectResponse
     {
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
         DB::transaction(function () use ($request, $salesOrder): void {
             $orders = $request->routeIs('mobile.*') ? MobileWorkspace::salesOrders($request->user()) : SalesOrder::query();
             $salesOrder = $orders->lockForUpdate()->findOrFail($salesOrder->getKey());
@@ -163,10 +171,11 @@ class SalesOrderController extends Controller
 
     public function bulkUpdateStatus(Request $request): RedirectResponse
     {
+        app(\App\Support\ExpireSalesOrderDrafts::class)->currentBranch();
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer', 'exists:sales_order_head,id'],
-            'status' => ['required', 'in:draft,approved,pending,cancelled,post'],
+            'status' => ['required', 'in:draft,approved,cancelled'],
         ]);
 
         DB::transaction(function () use ($validated): void {
@@ -211,7 +220,7 @@ class SalesOrderController extends Controller
         $validated = $request->validate([
             'customer_id' => ['required', 'exists:customer,id'],
             'salesman_id' => $mobile ? ['exclude'] : ['nullable', 'integer'],
-            'status' => $mobile ? ['exclude'] : ['required', 'in:draft,approved,pending,cancelled,post'],
+            'status' => $mobile ? ['exclude'] : ['required', 'in:draft,approved,cancelled'],
             'details' => ['required', 'array', 'min:1'],
             'details.*.barang_id' => ['required', 'exists:barang,id'],
             ...$detailRules,
@@ -349,7 +358,9 @@ class SalesOrderController extends Controller
             if ($effectiveAvailable <= 0) {
                 $itemStockLabels[$item->id] = 'Stok Kosong';
             } else {
-                $itemStockLabels[$item->id] = empty($labelParts) ? $effectiveAvailable : implode(' / ', $labelParts);
+                $totalLabel = number_format($effectiveAvailable, 2, ',', '.') . ' ' . strtoupper($item->satuan1?->nama ?? 'satuan terkecil');
+                $itemStockLabels[$item->id] = $totalLabel . ' (GDG-M01)'
+                    . (empty($labelParts) ? '' : ' — Rincian: ' . implode(' + ', $labelParts));
             }
             
             $itemAvailableStocks[$item->id] = $availableBreakdown;

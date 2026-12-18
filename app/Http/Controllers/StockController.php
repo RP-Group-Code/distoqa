@@ -41,7 +41,8 @@ class StockController extends Controller
 
         $stocks = (clone $stockQuery)
             ->with([
-                'item:id,nama,sku',
+                'item:id,nama,sku,satuan_id',
+                'item.satuan1:id,kode,nama',
                 'warehouse:id,kode,nama',
             ])
             ->join('gudang', 'gudang.id', '=', 'stok_barang.gudang_id')
@@ -51,7 +52,7 @@ class StockController extends Controller
             ->get();
 
         $stockSubtotals = (clone $stockQuery)
-            ->with('item:id,nama,sku')
+            ->with(['item:id,nama,sku,satuan_id', 'item.satuan1:id,kode,nama'])
             ->selectRaw('stok_barang.barang_id, SUM(stok_barang.qty_available + stok_barang.qty_reserved) as subtotal_qty')
             ->groupBy('stok_barang.barang_id')
             ->orderBy('barang.nama')
@@ -74,7 +75,7 @@ class StockController extends Controller
     {
         return view('stocks.edit', [
             'stock' => $stock,
-            'items' => Item::query()->orderBy('nama')->get(['id', 'nama', 'sku']),
+            'items' => Item::query()->with('satuan1:id,kode,nama')->orderBy('nama')->get(['id', 'nama', 'sku', 'satuan_id']),
             'warehouses' => Warehouse::query()->orderBy('nama')->get(['id', 'nama']),
         ]);
     }

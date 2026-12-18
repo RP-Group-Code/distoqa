@@ -99,9 +99,6 @@ class DeliveryController extends Controller
 
             $delivery->details()->createMany($details);
 
-            if ($validated['status'] === 'delivered') {
-                $this->markSalesOrdersAsPosted([$validated['sales_order_head_id']]);
-            }
         }, 3);
 
         return redirect()
@@ -143,19 +140,10 @@ class DeliveryController extends Controller
         DB::transaction(function () use ($validated): void {
             TransactionEditLock::ensureBulkEditable(Delivery::query(), $validated['ids']);
 
-            $salesOrderIds = Delivery::query()
-                ->whereIn('id', $validated['ids'])
-                ->pluck('sales_order_head_id')
-                ->filter()
-                ->all();
-
             Delivery::query()
                 ->whereIn('id', $validated['ids'])
                 ->update(['status' => $validated['status']]);
 
-            if ($validated['status'] === 'delivered') {
-                $this->markSalesOrdersAsPosted($salesOrderIds);
-            }
         });
 
         return redirect()
@@ -179,13 +167,10 @@ class DeliveryController extends Controller
             throw ValidationException::withMessages(['sales_order_head_id' => 'Pilih Sales Order yang sudah disetujui dan tersedia di cabang ini.']);
         }
 
-        if ($this->otherDeliveries($delivery)->where('sales_order_head_id', $order->id)->lockForUpdate()->first(['id'])) {
-            throw ValidationException::withMessages(['sales_order_head_id' => 'Sales Order ini sudah digunakan pada Delivery Order lain, termasuk DO yang masih Draft.']);
-        }
-
         $validated['details'] = $this->normalizeDetailsFromSalesOrder(
             (int) $validated['sales_order_head_id'],
-            $validated['details']
+            $validated['details'],
+            $delivery
         );
 
         if (empty($validated['details'])) {
@@ -200,7 +185,7 @@ class DeliveryController extends Controller
     private function eligibleOrders(?Delivery $delivery): Builder
     {
         return SalesOrder::query()->where(function ($query) use ($delivery) {
-            $query->where('status', 'approved');
+            $query->whereIn('status', ['approved', 'post']);
             if ($delivery) {
                 $query->orWhere('id', $delivery->sales_order_head_id);
             }
@@ -215,13 +200,26 @@ class DeliveryController extends Controller
     protected function formOptions(?Delivery $delivery = null): array
     {
         $salesOrders = $this->eligibleOrders($delivery)
-            ->whereNotIn('id', $this->otherDeliveries($delivery)->select('sales_order_head_id'))
             ->with([
                 'customer:id,nama',
                 'details' => fn ($query) => $query->with('item:id,nama,sku')->orderBy('id'),
             ])
             ->orderByDesc('id')
             ->get(['id', 'customer_id', 'doc_no', 'status']);
+
+        $salesOrders = $salesOrders->filter(function ($order) use ($delivery) {
+            $allocated = $this->allocatedQuantities($order->id, $delivery);
+            foreach ($order->details->groupBy('barang_id') as $itemId => $lines) {
+                $remaining = max(0, round($lines->sum('qty') - (float) $allocated->get($itemId, 0), 2));
+                foreach ($lines as $line) {
+                    $qty = min((float) $line->qty, $remaining);
+                    $line->qty = $qty;
+                    $remaining = round($remaining - $qty, 2);
+                }
+            }
+
+            return $order->details->sum('qty') > 0;
+        });
 
         return [
             'salesOrders' => $salesOrders,
@@ -233,32 +231,29 @@ class DeliveryController extends Controller
         return DocumentNumberGenerator::next('delivery_head', 'DO', 'J');
     }
 
-    /**
-     * @param array<int, int|string|null> $salesOrderIds
-     */
-    private function markSalesOrdersAsPosted(array $salesOrderIds): void
+    private function allocatedQuantities(int $orderId, ?Delivery $delivery)
     {
-        $ids = collect($salesOrderIds)
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        // Posted DOs have completed their loading plan: only actual active loads
+        // consume the SO quota. Any quantity not loaded can go on a subsequent DO.
+        $loaded = \App\Support\BranchData::table('load_barang_head')
+            ->join('load_barang_detail as loaded_detail', 'loaded_detail.load_barang_head_id', '=', 'load_barang_head.id')
+            ->selectRaw("COALESCE(loaded_detail.delivery_head_id, load_barang_head.delivery_head_id) as delivery_id, loaded_detail.barang_id,
+                SUM(CASE WHEN load_barang_head.deleted_at IS NULL AND load_barang_head.status IN ('loaded', 'post') THEN loaded_detail.qty ELSE 0 END) as loaded_qty")
+            ->groupByRaw('COALESCE(loaded_detail.delivery_head_id, load_barang_head.delivery_head_id), loaded_detail.barang_id');
 
-        if (empty($ids)) {
-            return;
-        }
-
-        SalesOrder::query()
-            ->whereIn('id', $ids)
-            ->update(['status' => 'post']);
+        return $this->otherDeliveries($delivery)->where('sales_order_head_id', $orderId)
+            ->join('delivery_detail', 'delivery_detail.delivery_head_id', '=', 'delivery_head.id')
+            ->leftJoinSub($loaded, 'actual_load', fn ($join) => $join->on('actual_load.delivery_id', '=', 'delivery_head.id')
+                ->on('actual_load.barang_id', '=', 'delivery_detail.barang_id'))
+            ->selectRaw("delivery_detail.barang_id, SUM(CASE WHEN delivery_head.status = 'post' AND actual_load.delivery_id IS NOT NULL THEN actual_load.loaded_qty ELSE delivery_detail.qty END) as allocated_qty")
+            ->groupBy('delivery_detail.barang_id')->pluck('allocated_qty', 'barang_id');
     }
 
     /**
      * @param array<int, array{barang_id:mixed, qty:mixed}> $details
      * @return array<int, array{barang_id:int, qty:float}>
      */
-    private function normalizeDetailsFromSalesOrder(int $salesOrderId, array $details): array
+    private function normalizeDetailsFromSalesOrder(int $salesOrderId, array $details, ?Delivery $delivery = null): array
     {
         $soDetails = DB::table('sales_order_detail')
             ->where('sales_order_head_id', $salesOrderId)
@@ -266,7 +261,8 @@ class DeliveryController extends Controller
             ->groupBy('barang_id')
             ->get();
 
-        $limits = $soDetails->pluck('qty_so', 'barang_id');
+        $allocated = $this->allocatedQuantities($salesOrderId, $delivery);
+        $limits = $soDetails->pluck('qty_so', 'barang_id')->map(fn ($qty, $id) => max(0, round($qty - (float) $allocated->get($id, 0), 2)));
         $quantities = [];
         foreach ($details as $index => $detail) {
             $id = $detail['barang_id'];
@@ -275,7 +271,7 @@ class DeliveryController extends Controller
             }
             $qty = (float) $detail['qty'];
             if ($qty > (float) $limits[$id]) {
-                throw ValidationException::withMessages(["details.$index.qty" => 'Jumlah kirim melebihi jumlah satuan dasar pada SO.']);
+                throw ValidationException::withMessages(["details.$index.qty" => 'Jumlah kirim melebihi sisa SO setelah memperhitungkan seluruh DO lain, termasuk Draft.']);
             }
             $quantities[$id] = $qty;
         }

@@ -21,7 +21,7 @@
         .mobile-top .mobile-wrap, .mobile-head, .mobile-card-row { justify-content: space-between; }
         .mobile-top .mobile-wrap { min-height: 3.75rem; }
         .mobile-brand { font-size: 1.15rem; font-weight: 800; letter-spacing: -.04em; }
-        .mobile-account { min-width: 0; text-align: right; font-size: .75rem; overflow-wrap: anywhere; }
+        .mobile-account { margin-left: auto; min-width: 0; text-align: right; font-size: .75rem; overflow-wrap: anywhere; }
         .mobile-role, .mobile-chip { padding: .25rem .62rem; border-radius: 999px; background: #e3f2ee; color: #145b50; font-size: .75rem; font-weight: 700; white-space: nowrap; }
         .mobile-content { padding-block: 1.25rem calc(5.75rem + env(safe-area-inset-bottom)); }
         .mobile-hero { padding: 1.4rem; border-radius: 1.1rem; background: #133f3b; color: white; }
@@ -75,6 +75,7 @@
         }
     </style>
     @stack('styles')
+    @include('layouts.appearance')
 </head>
 <body class="mobile-app">
     <header class="mobile-top">
@@ -84,6 +85,7 @@
                 <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
                 <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
             </div>
+            <x-theme-switch />
         </div>
     </header>
     <main class="mobile-wrap mobile-content">
@@ -100,6 +102,7 @@
                 @endforeach
             </ul>
         @endif
+        @include('user-logs._telemetry')
         {{ $slot }}
     </main>
     <nav class="mobile-bottom" aria-label="Navigasi utama">

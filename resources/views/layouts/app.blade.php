@@ -35,6 +35,7 @@
     <!-- Styles -->
     @livewireStyles
     @stack('styles')
+    @include('layouts.appearance')
 </head>
 
 <body class="font-sans antialiased">
@@ -44,12 +45,12 @@
         sidebarOpen: false,
         sidebarDesktopOpen: true,
         init() {
-            this.sidebarDesktopOpen = localStorage.getItem('sidebarDesktopOpen') !== 'false';
+            this.sidebarDesktopOpen = document.documentElement.dataset.sidebar !== 'compact';
         },
         toggleSidebar() {
             if (window.innerWidth >= 1024) {
                 this.sidebarDesktopOpen = !this.sidebarDesktopOpen;
-                localStorage.setItem('sidebarDesktopOpen', this.sidebarDesktopOpen ? 'true' : 'false');
+                window.distoqaAppearance.save('sidebar', this.sidebarDesktopOpen ? 'expanded' : 'compact');
                 return;
             }
     
@@ -64,13 +65,14 @@
         @resize.window="if (window.innerWidth >= 1024) sidebarOpen = false">
         @livewire('navigation-menu')
 
-        <div class="transition-all duration-200" :class="sidebarDesktopOpen ? 'lg:pl-72' : 'lg:pl-0'">
+        <div class="workspace-content transition-all duration-200">
             <header class="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
                 <div class="mx-auto flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
                     <div class="flex items-center gap-3">
                         <button type="button"
                             class="inline-flex items-center justify-center rounded-md border border-gray-200 p-2 text-gray-600 hover:bg-gray-50"
-                            @click="toggleSidebar()">
+                            aria-label="Tampilkan atau ringkas sidebar" aria-controls="workspace-sidebar"
+                            :aria-expanded="window.innerWidth >= 1024 ? sidebarDesktopOpen : sidebarOpen" @click="toggleSidebar()">
                             <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
@@ -79,6 +81,7 @@
 
                         <p class="text-sm font-semibold text-gray-700">{{ config('app.name', 'DistoQA') }}</p>
                     </div>
+                    <x-theme-switch />
                 </div>
             </header>
 
@@ -93,6 +96,7 @@
 
             <!-- Page Content -->
             <main>
+                @include('user-logs._telemetry')
                 {{ $slot }}
             </main>
         </div>

@@ -19,6 +19,15 @@
         .import-fields code { overflow-wrap:anywhere; }
         .import-requirement { display:block; font-size:.75rem; color:#64748b; margin-top:.15rem; }
         .import-requirement.required { color:#3730a3; font-weight:600; }
+        @media screen {
+            [data-theme=dark] .import-card { background:#1e293b; color:#e2e8f0; border-color:#405067; }
+            [data-theme=dark] .import-card :is(.import-section, th, td) { border-color:#405067; }
+            [data-theme=dark] .import-fields thead { background:#273449; color:#e2e8f0; }
+            [data-theme=dark] :is(.import-note, .import-requirement) { color:#b8c5d7; }
+            [data-theme=dark] .import-page header a, [data-theme=dark] .import-requirement.required { color:#a5b4fc; }
+            [data-theme=dark] .import-section button { background:#4338ca; }
+            [data-theme=dark] .import-section button:hover { background:#4f46e5; }
+        }
         @media(max-width:850px) { .import-cards { grid-template-columns:minmax(0,1fr); } }
     </style>
     <div class="import-page">
