@@ -23,7 +23,26 @@ Migrate dijalankan eksplisit setelah meninjau status; startup tidak mengubah sch
 Database Docker terpisah dari database XAMPP dan tidak mengimpor data lama.
 Seeder tidak dijalankan otomatis.
 
-## Bekerja remotely
+## Lokal dengan MySQL XAMPP (Windows)
+
+Aktifkan MySQL di XAMPP Control Panel. Aplikasi tetap di Docker, database
+menggunakan XAMPP pada host.docker.internal:3306. Apache XAMPP opsional
+untuk phpMyAdmin; aplikasi diakses melalui http://localhost:8080.
+
+```powershell
+docker compose stop db
+docker compose -f compose.xampp.yml up -d --build
+docker compose -f compose.xampp.yml exec app php artisan migrate:status
+```
+
+Default koneksi XAMPP adalah database distoqa, user root, password kosong.
+Jika berbeda, isi XAMPP_DB_DATABASE, XAMPP_DB_USERNAME, XAMPP_DB_PASSWORD,
+dan XAMPP_DB_PORT di .env lokal. Konfigurasi ini khusus development lokal.
+Migration ke database XAMPP dijalankan eksplisit setelah backup dan review.
+Gunakan flag `-f compose.xampp.yml` pada semua perintah mode XAMPP.
+Kembali ke MySQL Docker: `docker compose up -d`.
+
+## Akses server remote
 
 1. Clone repository pada komputer/server tujuan, checkout branch kerja.
 2. Jalankan setup di atas. Di Linux gunakan PowerShell 7 (pwsh) atau salin

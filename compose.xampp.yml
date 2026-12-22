@@ -1,0 +1,36 @@
+name: distoqa-remote
+services:
+  app:
+    image: distoqa-remote-app
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: host.docker.internal
+      DB_PORT: ${XAMPP_DB_PORT:-3306}
+      DB_DATABASE: ${XAMPP_DB_DATABASE:-distoqa}
+      DB_USERNAME: ${XAMPP_DB_USERNAME:-root}
+      DB_PASSWORD: ${XAMPP_DB_PASSWORD:-}
+      DB_COLLATION: utf8mb4_unicode_ci
+      LOG_CHANNEL: stderr
+    volumes:
+      - app-storage:/var/www/storage
+
+  web:
+    image: distoqa-remote-web
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    volumes:
+      - app-storage:/var/www/storage:ro
+    depends_on:
+      - app
+
+volumes:
+  app-storage:
