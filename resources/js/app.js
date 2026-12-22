@@ -3,8 +3,8 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import TomSelect from 'tom-select';
 import 'tom-select/dist/css/tom-select.css';
-import dataTablesScriptUrl from '../../vendor/DataTables/datatables.js?url';
-import '../../vendor/DataTables/datatables.css';
+import dataTablesScriptUrl from '../vendor/DataTables/datatables.js?url';
+import '../vendor/DataTables/datatables.css';
 
 window.Swal = Swal;
 
