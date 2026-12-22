@@ -1,66 +1,77 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Distoqa: Git dan Docker
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Project Laravel 11 / PHP 8.3 / Node 22 / MySQL 8.
+Remote: https://github.com/RP-Group-Code/distoqa.git
 
-## About Laravel
+## Setup pertama (PowerShell, Docker Desktop Linux containers)
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Jalankan dari root repository:
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+```powershell
+powershell -ExecutionPolicy Bypass -File docker/setup.ps1
+docker compose up -d --build
+docker compose exec app php artisan migrate:status
+docker compose exec app php artisan migrate
+docker compose exec app php artisan storage:link
+```
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Buka http://localhost:8080. Script membuat .env lokal dengan APP_KEY dan
+password database acak. Jika .env sudah ada, script berhenti tanpa menimpanya;
+sesuaikan sendiri berdasarkan docker/environment.example.
+DB_USERNAME harus user aplikasi (misalnya distoqa), bukan root.
+Migrate dijalankan eksplisit setelah meninjau status; startup tidak mengubah schema.
+Database Docker terpisah dari database XAMPP dan tidak mengimpor data lama.
+Seeder tidak dijalankan otomatis.
 
-## Learning Laravel
+## Bekerja remotely
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Clone repository pada komputer/server tujuan, checkout branch kerja.
+2. Jalankan setup di atas. Di Linux gunakan PowerShell 7 (pwsh) atau salin
+   docker/environment.example ke .env dan isi APP_KEY serta dua password unik.
+3. Gunakan VS Code Remote - SSH untuk mengedit source pada server.
+4. Forward port lewat SSH dari komputer lokal:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+```sh
+ssh -L 8080:127.0.0.1:8080 user@server
+```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Buka http://localhost:8080 di komputer lokal. Web bind ke loopback server;
+database tidak dipublikasikan. Untuk akses publik, pasang reverse proxy HTTPS
+dan sesuaikan APP_ENV=production, APP_URL serta SESSION_SECURE_COOKIE=true.
+Jangan membuka port MySQL ke internet.
 
-## Laravel Sponsors
+Kode dan aset disalin saat build. Setelah mengubah PHP/Blade/JS:
+```sh
+docker compose up -d --build
+```
+Volume menyimpan database dan storage lintas rebuild.
+Jangan gunakan docker compose down -v jika data masih diperlukan.
+Worker opsional: docker compose exec app php artisan queue:work
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## Git
 
-### Premium Partners
+```sh
+git remote -v
+git switch -c fitur/nama-perubahan
+git add Dockerfile docker-compose.yml .dockerignore docker README.md
+git commit -m "Configure Docker remote development"
+git push -u origin HEAD
+```
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+Commit hanya file yang sudah ditinjau. .env, dump database, vendor, node_modules
+dan dokumen upload tidak boleh diunggah.
+Branch setup/docker-remote dibuat dari master yang tersedia lokal.
 
-## Contributing
+## Pemeriksaan
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```sh
+docker compose config --quiet
+docker compose ps
+docker compose logs --tail=80 app web db
+docker compose exec app php artisan about
+docker compose exec app php artisan migrate:status
+```
 
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Backup MySQL memakai mysqldump sebelum menjalankan migration pada database berisi
+data. Setup ini menyiapkan runtime; konsistensi migration ERP existing tetap
+perlu diperiksa sebelum digunakan untuk data operasional.
