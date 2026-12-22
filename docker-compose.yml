@@ -1,4 +1,4 @@
-name: distoqa
+name: distoqa-remote
 services:
   app:
     build:
