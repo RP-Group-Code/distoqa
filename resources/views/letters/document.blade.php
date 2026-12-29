@@ -22,7 +22,7 @@
     <style>
         @page {
             size: A4 portrait;
-            margin: 14mm 16mm 18mm 16mm;
+            margin: 16mm 18mm 18mm 18mm;
         }
         * {
             box-sizing: border-box;
@@ -60,6 +60,9 @@
         .logo-img {
             max-width: 72px;
             max-height: 62px;
+        }
+        .logo-spacer {
+            width: 78px;
         }
         .company-cell {
             text-align: center;
@@ -233,6 +236,7 @@
         .print-toolbar {
             display: none;
         }
+        @if ($print)
         @media screen {
             body {
                 background: #eef0f3;
@@ -273,6 +277,7 @@
                 box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
             }
         }
+        @endif
         @media print {
             .print-toolbar {
                 display: none !important;
@@ -318,6 +323,9 @@
                         <p class="company-contact">Website : {{ $website }}</p>
                     @endif
                 </td>
+                @if ($logoSrc)
+                    <td class="logo-spacer"></td>
+                @endif
             </tr>
         </table>
 
