@@ -71,7 +71,7 @@ class EmployeeTransfer extends Model
     public static function nextNip(JobPosition $position): string
     {
         $rule = $position->employmentRule();
-        $used = array_fill_keys(Employee::pluck('nip')->all(), true);
+        $used = array_fill_keys(Employee::withoutGlobalScope('workspace_branch')->pluck('nip')->all(), true);
         foreach (self::get(['nip_lama', 'nip_baru']) as $transfer) {
             $used[$transfer->nip_lama] = true;
             $used[$transfer->nip_baru] = true;

@@ -63,7 +63,8 @@ class EmployeeProfileChangeController extends Controller
         $available = Schema::hasTable('employee_profile_changes');
         $changes = $available ? DB::table('employee_profile_changes as changes')
             ->join('pegawai', 'pegawai.id', '=', 'changes.employee_id')
-            ->where('changes.cabang_id', BranchData::id())->where('pegawai.cabang_id', BranchData::id())
+            ->whereColumn('changes.cabang_id', 'pegawai.cabang_id')
+            ->when(BranchData::id() !== null, fn ($query) => $query->where('changes.cabang_id', BranchData::id()))
             ->select('changes.*', 'pegawai.nama as employee_name', 'pegawai.nip')
             ->orderByRaw("CASE WHEN changes.status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('changes.id')->paginate(20) : null;
@@ -76,11 +77,12 @@ class EmployeeProfileChangeController extends Controller
         abort_unless(Schema::hasTable('employee_profile_changes'), 503);
         $data = $request->validate(['decision' => ['required', Rule::in(['approved', 'rejected'])]]);
         DB::transaction(function () use ($request, $id, $data) {
-            $change = DB::table('employee_profile_changes')->where('id', $id)->where('cabang_id', BranchData::id())->first();
+            $change = DB::table('employee_profile_changes')->where('id', $id)->when(BranchData::id() !== null, fn ($query) => $query->where('cabang_id', BranchData::id()))->first();
             abort_unless($change && isset(self::FIELDS[$change->field]), 404);
             $employee = Employee::query()->whereKey($change->employee_id)->lockForUpdate()->firstOrFail();
-            $change = DB::table('employee_profile_changes')->where('id', $id)->where('cabang_id', BranchData::id())->lockForUpdate()->first();
+            $change = DB::table('employee_profile_changes')->where('id', $id)->when(BranchData::id() !== null, fn ($query) => $query->where('cabang_id', BranchData::id()))->lockForUpdate()->first();
             abort_unless($change && $change->status === 'pending', 409, 'Pengajuan sudah diproses.');
+            abort_unless((int) $employee->cabang_id === (int) $change->cabang_id, 404);
             if ($data['decision'] === 'approved') {
                 if ((string) $employee->getRawOriginal($change->field) !== (string) $change->old_value || (int) $employee->user_id !== (int) $change->user_id) {
                     throw ValidationException::withMessages(['decision' => 'Data pegawai sudah berubah. Tolak pengajuan ini dan minta user mengajukan ulang.']);

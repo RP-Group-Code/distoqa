@@ -142,6 +142,18 @@ class EmployeeController extends Controller
             'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
 
+        if ($request->attributes->get('hc_all_branches')) {
+            if ($employee && (int) $employee->cabang_id !== (int) $validated['cabang_id']) {
+                throw ValidationException::withMessages(['cabang_id' => 'Gunakan Employment Lifecycle untuk memindahkan pegawai antar cabang.']);
+            }
+            if (! JobPosition::whereKey($validated['jabatan_id'])->where('cabang_id', $validated['cabang_id'])->exists()) {
+                throw ValidationException::withMessages(['jabatan_id' => 'Jabatan harus berasal dari cabang pegawai.']);
+            }
+            if (! empty($validated['user_id']) && ! User::whereKey($validated['user_id'])->where('cabang_id', $validated['cabang_id'])->exists()) {
+                throw ValidationException::withMessages(['user_id' => 'Akun harus berasal dari cabang pegawai.']);
+            }
+        }
+
         $rule = JobPosition::findOrFail($validated['jabatan_id'])->employmentRule();
         if ($rule === null) {
             throw ValidationException::withMessages(['jabatan_id' => 'Tentukan kategori jabatan di Manage Jabatan sebelum menyimpan pegawai.']);

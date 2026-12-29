@@ -358,6 +358,67 @@ class UserActivityLogTest extends TestCase
         $this->assertSame(1, AuditLog::where('kind', 'logout')->count());
     }
 
+    public function test_palembang_hc_and_power_admin_can_manage_employees_across_branches(): void
+    {
+        (require database_path('migrations/2026_11_08_000004_create_mutasi_pegawai_table.php'))->up();
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        Role::firstOrCreate(['name' => 'HC', 'guard_name' => 'web']);
+        $user = $this->account('Salesman', $this->jakarta);
+        $job = DB::table('jabatan')->insertGetId(['kode' => 'HC-GLOBAL', 'nama' => 'Staf Jakarta', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->jakarta]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => '008998', 'nama' => 'Pegawai Jakarta', 'user_id' => $user->id, 'jabatan_id' => $job, 'cabang_id' => $this->jakarta, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Usulan Jakarta'])->assertSessionHasNoErrors();
+        $change = DB::table('employee_profile_changes')->first();
+        foreach (['HC', 'Power Admin'] as $role) {
+            $this->actingAs($this->account($role, $this->palembang))->withSession(['otp_verified' => true]);
+            $this->get(route('human-capital.employees.index'))->assertOk()->assertSee('Pegawai Jakarta');
+            $this->get(route('human-capital.employees.show', $employee))->assertOk();
+            $this->get(route('human-capital.profile-changes.index'))->assertOk()->assertSee('Usulan Jakarta');
+            $this->get(route('human-capital.transfers.create'))->assertOk()->assertSee('Pegawai Jakarta');
+        }
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Usulan Jakarta']);
+        $this->actingAs($this->account('Admin', $this->palembang))->get(route('human-capital.employees.show', $employee))->assertNotFound();
+        $this->actingAs($this->account('HC', $this->jakarta))->get(route('human-capital.employees.show', $employee))->assertOk();
+        $this->get(route('human-capital.users.index'))->assertForbidden();
+        $this->get(route('purchase-orders.index'))->assertForbidden();
+        $targetJob = DB::table('jabatan')->insertGetId(['kode' => 'HC-DEST', 'nama' => 'Staf Palembang', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        DB::table('pegawai')->insert(['nip' => '008996', 'nama' => 'Pegawai Palembang Test', 'jabatan_id' => $targetJob, 'cabang_id' => $this->palembang, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($this->account('Power Admin', $this->jakarta))->get(route('human-capital.employees.index'))->assertOk()->assertDontSee('Pegawai Palembang Test');
+        $options = $this->actingAs($this->account('HC', $this->palembang))->getJson(route('human-capital.transfers.options', ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang]));
+        $options->assertOk()->assertJsonFragment(['id' => (string) $targetJob]);
+        $this->post(route('human-capital.transfers.store'), ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang, 'jabatan_tujuan_id' => $targetJob, 'grade_tujuan' => 8, 'snapshot' => $options->json('snapshot'), 'alasan' => 'Mutasi pusat'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'cabang_id' => $this->palembang, 'jabatan_id' => $targetJob]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'cabang_id' => $this->palembang]);
+    }
+
+    public function test_branch_admin_can_transfer_only_own_employee_and_linked_account(): void
+    {
+        (require database_path('migrations/2026_11_08_000004_create_mutasi_pegawai_table.php'))->up();
+        $admin = $this->account('Admin', $this->palembang);
+        $user = $this->account('Salesman', $this->palembang);
+        $source = DB::table('jabatan')->insertGetId(['kode' => 'MOVE-S', 'nama' => 'Staf Asal', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        $target = DB::table('jabatan')->insertGetId(['kode' => 'MOVE-D', 'nama' => 'Staf Tujuan', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->jakarta]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => '008991', 'nama' => 'Pegawai Mutasi', 'user_id' => $user->id, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $other = DB::table('pegawai')->insertGetId(['nip' => '008992', 'nama' => 'Pegawai Cabang Lain', 'jabatan_id' => $target, 'cabang_id' => $this->jakarta, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($admin)->get(route('human-capital.transfers.index'))->assertOk()->assertSee('Buat Mutasi');
+        $this->get(route('human-capital.transfers.create'))->assertOk()->assertSee('Pegawai Mutasi')->assertDontSee('Pegawai Cabang Lain');
+        $this->getJson(route('human-capital.transfers.options', ['pegawai_id' => $other, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang]))->assertUnprocessable();
+        $options = $this->getJson(route('human-capital.transfers.options', ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->jakarta]));
+        $options->assertOk()->assertJsonFragment(['id' => (string) $target]);
+        $payload = ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->jakarta, 'jabatan_tujuan_id' => $target, 'grade_tujuan' => 8, 'snapshot' => $options->json('snapshot'), 'alasan' => 'Mutasi cabang'];
+        $this->post(route('human-capital.transfers.store'), array_replace($payload, ['pegawai_id' => $other]))->assertSessionHasErrors('pegawai_id');
+        $this->post(route('human-capital.transfers.store'), array_replace($payload, ['jabatan_tujuan_id' => $source]))->assertSessionHasErrors('jabatan_tujuan_id');
+        DB::table('users')->where('id', $user->id)->update(['cabang_id' => $this->jakarta]);
+        $this->post(route('human-capital.transfers.store'), $payload)->assertSessionHasErrors('pegawai_id');
+        $this->assertDatabaseMissing('mutasi_pegawai', ['pegawai_id' => $employee]);
+        DB::table('users')->where('id', $user->id)->update(['cabang_id' => $this->palembang]);
+        $this->post(route('human-capital.transfers.store'), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'cabang_id' => $this->jakarta, 'jabatan_id' => $target]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'cabang_id' => $this->jakarta]);
+        $this->assertDatabaseHas('mutasi_pegawai', ['pegawai_id' => $employee, 'cabang_asal_id' => $this->palembang, 'cabang_tujuan_id' => $this->jakarta]);
+        $this->actingAs($this->account('Finance'))->get(route('human-capital.transfers.create'))->assertForbidden();
+    }
+
     private function account(string $role, ?int $branch = null): User
     {
         $user = User::factory()->create(['username' => 'log_'.Str::lower(Str::random(10)), 'role_id' => Role::where('name', $role)->value('id'), 'two_factor_secret' => encrypt('log-test-only'), 'two_factor_confirmed_at' => now()]);

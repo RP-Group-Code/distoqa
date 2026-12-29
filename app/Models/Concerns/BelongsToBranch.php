@@ -21,6 +21,9 @@ trait BelongsToBranch
 
             if ($record->exists) {
                 abort_unless((int) $record->getRawOriginal('cabang_id') === $branchId, 403);
+                if ($record->getTable() === 'pegawai' && request()->attributes->get('employee_transfer_record') === $record) {
+                    return;
+                }
                 $record->cabang_id = $branchId;
                 if (isset(BranchData::DOCUMENTS[$record->getTable()])) {
                     $record->created_by = $record->getRawOriginal('created_by');

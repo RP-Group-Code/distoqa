@@ -5,6 +5,7 @@
     $signedInRole = $authUser?->appRole?->name ?? 'User';
     $signedInUsername = $authUser?->username ?: $authUser?->name;
     $isAdmin = $authUser?->isAdmin() ?? false;
+    $isHc = $authUser?->hasAppRole('hc') ?? false;
     $canAccessFinance = $isAdmin || ($authUser?->hasAppRole('finance') ?? false);
     $canAccessOperations = $isAdmin || ($authUser?->hasAppRole('operations') ?? false);
     $canAccessWarehouse = $isAdmin || ($authUser?->hasAppRole('warehouse') ?? false);
@@ -450,7 +451,7 @@
 
                         </li>
                     @endif
-                    @if ($hasEnabledTwoFactor && $isAdmin)
+                    @if ($hasEnabledTwoFactor && ($isAdmin || $isHc))
                         <li data-label="Managed Human Capital" data-short="HC" x-data="{ open: {{ $humanCapitalMenuActive ? 'true' : 'false' }} }"
                             x-show="matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Employment Lifecycle', 'Mutasi Pegawai', 'Rotasi', 'Vertikal', 'Manager Self-Service', 'MSS', 'Cuti/Ijin', 'Resign/PHK', 'Salary Payroll', 'Log User', 'Log Aktivitas User'])"
                             x-effect="if (hasQuery()) { open = matches(['Managed Human Capital', 'Manage User', 'Teams', 'Manage Pegawai', 'Manage Jabatan', 'E-Branch', 'Cabang', 'Struktur Organisasi', 'Bagan', 'Employment Lifecycle', 'Mutasi Pegawai', 'Rotasi', 'Vertikal', 'Manager Self-Service', 'MSS', 'Cuti/Ijin', 'Resign/PHK', 'Salary Payroll', 'Log User', 'Log Aktivitas User']) }">
@@ -465,7 +466,7 @@
                             <ul x-show="open" x-transition
                                 class="mt-1 ms-4 space-y-1 border-l border-slate-700 ps-3">
                                 @foreach (['users' => 'Manage User', 'employees' => 'Manage Pegawai', 'positions' => 'Manage Jabatan', 'branches' => 'E-Branch', 'organization-chart' => 'Struktur Organisasi', 'transfers' => 'Employment Lifecycle'] as $section => $label)
-                                    @if ($section !== 'users' || $authUser->isPowerAdmin())
+                                    @if (($isAdmin || in_array($section, ['employees', 'transfers'], true)) && ($section !== 'users' || $authUser->isPowerAdmin()))
                                         <li x-show="matches(@js([$label, $section === 'users' ? 'Teams' : ($section === 'branches' ? 'Cabang' : ($section === 'organization-chart' ? 'Bagan' : $label)), $section === 'transfers' ? 'Rotasi' : '', $section === 'transfers' ? 'Vertikal' : '']))">
                                             <a href="{{ route('human-capital.' . $section . '.index') }}"
                                                 class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('human-capital.' . $section . '.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">{{ $label }}</a>
@@ -478,10 +479,12 @@
                                 @foreach (['Cuti/Ijin', 'Resign/PHK', 'Salary Payroll'] as $futureMenu)
                                     <li x-show="matches(@js([$futureMenu]))"><span aria-disabled="true" class="block rounded-lg px-3 py-2 text-sm text-slate-500">{{ $futureMenu }} <span class="text-xs">(segera hadir)</span></span></li>
                                 @endforeach
+                                @if ($isAdmin)
                                 <li x-show="matches(['Log User', 'Log Aktivitas User'])">
                                     <a href="{{ route('user-logs.index') }}"
                                         class="flex items-center rounded-lg px-3 py-2 text-sm font-medium transition {{ request()->routeIs('user-logs.*') ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">Log Aktivitas User</a>
                                 </li>
+                                @endif
                             </ul>
                         </li>
                     @endif

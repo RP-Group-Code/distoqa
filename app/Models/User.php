@@ -33,6 +33,7 @@ class User extends Authenticatable
         'Operations',
         'Warehouse',
         'Admin',
+        'HC',
         'Salesman',
         'Driver',
         'User',
