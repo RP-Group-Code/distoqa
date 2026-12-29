@@ -124,15 +124,20 @@ class EmployeeLetterController extends Controller
         $url = URL::signedRoute('letters.verify', ['token' => $letter->verification_token]);
         $matrix = Encoder::encode($url, ErrorCorrectionLevel::M())->getMatrix();
         $size = $matrix->getWidth();
-        $scale = 5; $margin = 4;
-        $image = imagecreatetruecolor(($size + 2 * $margin) * $scale, ($size + 2 * $margin) * $scale);
-        $white = imagecolorallocate($image, 255, 255, 255); $black = imagecolorallocate($image, 0, 0, 0);
-        imagefill($image, 0, 0, $white);
-        for ($y = 0; $y < $size; $y++) for ($x = 0; $x < $size; $x++) {
-            if ($matrix->get($x, $y) === 1) imagefilledrectangle($image, ($x + $margin) * $scale, ($y + $margin) * $scale, ($x + $margin + 1) * $scale - 1, ($y + $margin + 1) * $scale - 1, $black);
+        $margin = 4;
+        $total = $size + 2 * $margin;
+        $rects = '';
+        for ($y = 0; $y < $size; $y++) {
+            for ($x = 0; $x < $size; $x++) {
+                if ($matrix->get($x, $y) === 1) {
+                    $rects .= '<rect x="'.($x + $margin).'" y="'.($y + $margin).'" width="1" height="1"/>';
+                }
+            }
         }
-        ob_start(); imagepng($image); $png = ob_get_clean(); imagedestroy($image);
-        return 'data:image/png;base64,'.base64_encode($png);
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '.$total.' '.$total.'" shape-rendering="crispEdges">'
+            .'<rect width="'.$total.'" height="'.$total.'" fill="#ffffff"/>'
+            .'<g fill="#000000">'.$rects.'</g></svg>';
+        return 'data:image/svg+xml;base64,'.base64_encode($svg);
     }
 
     private function validateSignature(string $data): string
