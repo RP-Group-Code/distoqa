@@ -83,8 +83,8 @@
             <a class="mobile-brand" href="{{ route('mobile.dashboard') }}">DistoQA</a>
             @include('user-logs._telemetry')
             <div class="mobile-account">
-                <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
-                <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
+                <span class="mobile-role">{{ $fieldUser->employee?->jobPosition?->nama ?? ($salesman ? 'Salesman' : 'Driver') }}</span>
+                <p><strong>{{ $fieldUser->name }}</strong></p>
             </div>
             <x-theme-switch />
         </div>
