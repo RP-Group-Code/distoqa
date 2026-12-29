@@ -1,5 +1,18 @@
 @auth
     @if (session('otp_verified') === true && auth()->user()->hasEnabledTwoFactorAuthentication())
+        <style>
+            .location-navbar-row { position: relative; }
+            .location-navbar-anchor { position: absolute; z-index: 40; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+            #user-device-sharing { position: relative; z-index: 50; flex: none; font-size: 0.875rem; }
+            #user-device-sharing[hidden], #user-device-sharing [hidden] { display: none !important; }
+            #user-device-sharing [data-open-location] { display: inline-block; border: 1px solid #c7d2fe; border-radius: 0.5rem; background: #fff; padding: 0.5rem 1rem; color: #4338ca; font-weight: 500; white-space: nowrap; }
+            #user-device-sharing [data-location-popup] { position: absolute; top: calc(100% + 0.5rem); right: auto; bottom: auto; left: 50%; width: min(24rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); box-sizing: border-box; transform: translateX(-50%); border: 1px solid #e5e7eb; border-radius: 0.75rem; background: #fff; padding: 1.25rem; color: #374151; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.15); }
+            #user-device-sharing [data-location-popup] p { line-height: 1.5; }
+            @media (max-width: 640px) {
+                .location-navbar-anchor { position: static; transform: none; }
+                #user-device-sharing [data-location-popup] { position: fixed; top: 4.5rem; left: 50%; }
+            }
+        </style>
         <div id="user-device-sharing" hidden class="relative z-50 shrink-0 text-sm">
             <button type="button" data-open-location class="rounded-lg bg-white px-4 py-2 font-medium text-indigo-700 shadow-lg ring-1 ring-gray-200">Lokasi</button>
             <section data-location-popup hidden role="dialog" aria-labelledby="location-title" class="absolute left-1/2 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-white p-5 shadow-xl ring-1 ring-gray-200">
