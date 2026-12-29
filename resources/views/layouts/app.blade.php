@@ -67,7 +67,7 @@
 
         <div class="workspace-content transition-all duration-200">
             <header class="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur">
-                <div class="mx-auto flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+                <div class="relative mx-auto flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
                     <div class="flex items-center gap-3">
                         <button type="button"
                             class="inline-flex items-center justify-center rounded-md border border-gray-200 p-2 text-gray-600 hover:bg-gray-50"
@@ -80,6 +80,9 @@
                         </button>
 
                         <p class="text-sm font-semibold text-gray-700">{{ config('app.name', 'DistoQA') }}</p>
+                    </div>
+                    <div class="absolute left-1/2 -translate-x-1/2">
+                        @include('user-logs._telemetry')
                     </div>
                     <x-theme-switch />
                 </div>
@@ -96,7 +99,6 @@
 
             <!-- Page Content -->
             <main>
-                @include('user-logs._telemetry')
                 {{ $slot }}
             </main>
         </div>

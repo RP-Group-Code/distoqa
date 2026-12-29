@@ -81,6 +81,7 @@
     <header class="mobile-top">
         <div class="mobile-wrap">
             <a class="mobile-brand" href="{{ route('mobile.dashboard') }}">DistoQA</a>
+            @include('user-logs._telemetry')
             <div class="mobile-account">
                 <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
                 <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
@@ -102,7 +103,6 @@
                 @endforeach
             </ul>
         @endif
-        @include('user-logs._telemetry')
         {{ $slot }}
     </main>
     <nav class="mobile-bottom" aria-label="Navigasi utama">

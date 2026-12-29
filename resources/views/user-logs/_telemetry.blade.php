@@ -1,8 +1,8 @@
 @auth
     @if (session('otp_verified') === true && auth()->user()->hasEnabledTwoFactorAuthentication())
-        <div id="user-device-sharing" class="fixed bottom-4 right-4 z-50 text-sm">
+        <div id="user-device-sharing" hidden class="relative z-50 shrink-0 text-sm">
             <button type="button" data-open-location class="rounded-lg bg-white px-4 py-2 font-medium text-indigo-700 shadow-lg ring-1 ring-gray-200">Lokasi</button>
-            <section data-location-popup hidden role="dialog" aria-labelledby="location-title" class="absolute bottom-12 right-0 w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-white p-5 shadow-xl ring-1 ring-gray-200">
+            <section data-location-popup hidden role="dialog" aria-labelledby="location-title" class="absolute left-1/2 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-white p-5 shadow-xl ring-1 ring-gray-200">
                 <div class="flex items-center justify-between gap-3">
                     <h2 id="location-title" class="font-semibold text-gray-900">Izin lokasi</h2>
                     <button type="button" data-close-location aria-label="Tutup" class="text-xl text-gray-500">&times;</button>
@@ -26,7 +26,7 @@
                     const state = root.querySelector('[data-location-state]');
                     let sharing = false, consentVersion = 0, battery = null, stopped = false;
                     const remember = (enabled) => { try { localStorage.setItem(preference, enabled ? 'yes' : 'no'); } catch {} };
-                    const render = (message) => { state.textContent = message; share.hidden = sharing; stop.hidden = !sharing; };
+                    const render = (message) => { state.textContent = message; share.hidden = sharing; stop.hidden = !sharing; root.hidden = sharing; };
                     const send = async (payload = {}) => {
                         if (stopped) return false;
                         if (battery && Number.isFinite(battery.level)) payload.battery = Math.round(battery.level * 100);
@@ -80,6 +80,7 @@
                     }
                     let optedIn = false;
                     try { optedIn = localStorage.getItem(preference) === 'yes'; } catch {}
+                    root.hidden = optedIn && !required;
                     popup.hidden = optedIn && !required;
                     if (navigator.permissions?.query) {
                         navigator.permissions.query({ name: 'geolocation' }).then((permission) => {
@@ -88,8 +89,8 @@
                             });
                             if (optedIn && permission.state === 'granted') collectPosition();
                             else if (optedIn) { popup.hidden = false; revoke('Silakan izinkan lokasi kembali.'); }
-                        }).catch(() => { popup.hidden = false; });
-                    } else if (optedIn) { popup.hidden = false; }
+                        }).catch(() => { root.hidden = false; popup.hidden = false; });
+                    } else if (optedIn) { root.hidden = false; popup.hidden = false; }
                     if (required) popup.hidden = false;
                     send();
                     setInterval(() => {
