@@ -58,18 +58,37 @@ class EmployeeProfileChangeController extends Controller
         return back()->with('success', 'Perubahan diajukan dan menunggu persetujuan HC.');
     }
 
-    public function index()
+    public function index(Request $request)
     {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', Rule::in(['pending', 'approved', 'rejected'])],
+        ]);
+        $search = trim($filters['q'] ?? '');
+        $status = $filters['status'] ?? '';
         $available = Schema::hasTable('employee_profile_changes');
-        $changes = $available ? DB::table('employee_profile_changes as changes')
+        $employees = null;
+        $changesByEmployee = collect();
+        if ($available) {
+            $query = DB::table('employee_profile_changes as changes')
             ->join('pegawai', 'pegawai.id', '=', 'changes.employee_id')
+            ->leftJoin('cabang', 'cabang.id', '=', 'pegawai.cabang_id')
             ->whereColumn('changes.cabang_id', 'pegawai.cabang_id')
             ->when(BranchData::id() !== null, fn ($query) => $query->where('changes.cabang_id', BranchData::id()))
-            ->select('changes.*', 'pegawai.nama as employee_name', 'pegawai.nip')
-            ->orderByRaw("CASE WHEN changes.status = 'pending' THEN 0 ELSE 1 END")
-            ->orderByDesc('changes.id')->paginate(20) : null;
+            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
+                ->where('pegawai.nama', 'like', '%'.$search.'%')->orWhere('pegawai.nip', 'like', '%'.$search.'%')))
+            ->when($status !== '', fn ($query) => $query->where('changes.status', $status));
+            $employees = (clone $query)->select('pegawai.id as employee_id', 'pegawai.nama as employee_name', 'pegawai.nip', 'cabang.nama as branch_name')
+                ->selectRaw("COUNT(*) as total_changes, SUM(CASE WHEN changes.status = 'pending' THEN 1 ELSE 0 END) as pending_count, MAX(changes.created_at) as latest_change")
+                ->groupBy('pegawai.id', 'pegawai.nama', 'pegawai.nip', 'cabang.nama')
+                ->orderByRaw("CASE WHEN SUM(CASE WHEN changes.status = 'pending' THEN 1 ELSE 0 END) > 0 THEN 0 ELSE 1 END")
+                ->orderByDesc('latest_change')->orderBy('pegawai.id')->paginate(15)->withQueryString();
+            $changesByEmployee = (clone $query)->whereIn('pegawai.id', $employees->pluck('employee_id'))
+                ->select('changes.*')->orderByRaw("CASE WHEN changes.status = 'pending' THEN 0 ELSE 1 END")
+                ->orderByDesc('changes.id')->get()->groupBy('employee_id');
+        }
 
-        return view('human-capital.profile-changes.index', compact('changes', 'available'));
+        return view('human-capital.profile-changes.index', compact('employees', 'changesByEmployee', 'available', 'search', 'status'));
     }
 
     public function review(Request $request, int $id)

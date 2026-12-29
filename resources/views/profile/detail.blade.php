@@ -77,7 +77,6 @@
         @unless ($employee)
             <p class="mt-4 text-sm">Akun ini belum terhubung dengan data pegawai. Hubungi Human Capital untuk melengkapinya.</p>
         @endunless
-        @if (session('success')) <p class="mt-4 text-sm text-green-700" role="status">{{ session('success') }}</p> @endif
         @if ($errors->any()) <div class="mt-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div> @endif
         @if ($employee && ! $changesAvailable) <p class="mt-4 text-sm text-gray-500">Pengajuan perubahan data belum tersedia. Hubungi Human Capital.</p> @endif
         <div class="staff-sections">

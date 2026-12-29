@@ -54,7 +54,7 @@
         .mobile-order-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; margin-bottom: 1rem; padding-bottom: .75rem; border-bottom: 1px solid #dce7e8; }
         .mobile-order-summary h1 { font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; }
         .mobile-order-caption { font-size: .75rem; color: #4c6365; }
-        .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; }
+        .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; color: #16443a; }
         .mobile-notice-error { color: #912c30; background: #fbe8e8; }
         .mobile-bottom { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dce7e8; padding-bottom: env(safe-area-inset-bottom); }
         .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; }

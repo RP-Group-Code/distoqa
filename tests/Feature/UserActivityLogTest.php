@@ -114,6 +114,38 @@ class UserActivityLogTest extends TestCase
         $this->assertDatabaseHas('employee_profile_changes', ['id' => $next->id, 'status' => 'rejected']);
     }
 
+    public function test_profile_approval_list_groups_searches_and_filters_within_authorized_branch(): void
+    {
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        $user = $this->account('Salesman');
+        $otherUser = $this->account('Salesman', $this->jakarta);
+        $source = DB::table('jabatan')->insertGetId(['kode' => 'MSS-TEST', 'nama' => 'Sales', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => 'MSS-001', 'nama' => 'MSS Andi', 'user_id' => $user->id, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $other = DB::table('pegawai')->insertGetId(['nip' => 'MSS-002', 'nama' => 'MSS Cabang Lain', 'user_id' => $otherUser->id, 'jabatan_id' => $source, 'cabang_id' => $this->jakarta, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        foreach ([[$employee, $user->id, $this->palembang, 'pending'], [$employee, $user->id, $this->palembang, 'approved'], [$other, $otherUser->id, $this->jakarta, 'pending']] as [$employeeId, $userId, $branchId, $status]) {
+            DB::table('employee_profile_changes')->insert(['employee_id' => $employeeId, 'user_id' => $userId, 'cabang_id' => $branchId, 'field' => 'alamat', 'old_value' => 'Lama', 'new_value' => 'Baru', 'status' => $status, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $this->actingAs($this->account('Admin'));
+        $response = $this->get(route('human-capital.profile-changes.index', ['q' => 'MSS-001']))->assertOk()->assertSee('MSS Andi')->assertDontSee('MSS Cabang Lain');
+        $this->assertSame(1, $response->viewData('employees')->total());
+        $this->assertCount(2, $response->viewData('changesByEmployee')->get($employee));
+        $this->assertEquals(1, $response->viewData('employees')->first()->pending_count);
+        $response = $this->get(route('human-capital.profile-changes.index', ['q' => 'Andi', 'status' => 'approved']))->assertOk();
+        $this->assertSame(1, $response->viewData('employees')->total());
+        $this->assertCount(1, $response->viewData('changesByEmployee')->get($employee));
+        $this->assertSame('approved', $response->viewData('changesByEmployee')->get($employee)->first()->status);
+        $this->get(route('human-capital.profile-changes.index', ['q' => 'MSS-002']))->assertOk()->assertDontSee('MSS Cabang Lain');
+        $this->get(route('human-capital.profile-changes.index', ['status' => 'invalid']))->assertSessionHasErrors('status');
+        $this->get(route('human-capital.profile-changes.index', ['q' => ['invalid']]))->assertSessionHasErrors('q');
+        for ($i = 0; $i < 16; $i++) {
+            $id = DB::table('pegawai')->insertGetId(['nip' => 'MSS-PAGE-'.$i, 'nama' => 'Halaman '.$i, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+            DB::table('employee_profile_changes')->insert(['employee_id' => $id, 'user_id' => $user->id, 'cabang_id' => $this->palembang, 'field' => 'alamat', 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $page = $this->get(route('human-capital.profile-changes.index', ['page' => 2]))->assertOk()->viewData('employees');
+        $this->assertSame(17, $page->total());
+        $this->assertCount(2, $page->items());
+    }
+
     public function test_finance_transactions_require_a_recent_location_report_for_the_current_user(): void
     {
         $this->actingAs($this->account('Finance'));
