@@ -30,8 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->dontFlash(['transaction_otp']);
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
-            if ($response->getStatusCode() < 400 || $request->expectsJson() || $request->is('api/*')
-                || ! str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {
+            if (config('app.debug') || $response->getStatusCode() < 400 || $request->expectsJson() || $request->is('api/*')
+                || ! str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')
+                || ! view()->exists('errors.page')) {
                 return $response;
             }
 
