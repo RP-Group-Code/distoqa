@@ -65,12 +65,16 @@
                     @csrf
 
                     <div>
-                        <label for="type" class="block text-sm font-medium text-gray-700 mb-1">Jenis Surat</label>
+                        <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                            <label for="type" class="block text-sm font-medium text-gray-700">Jenis Surat</label>
+                            <button type="button" id="apply-template" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">Isi Template Otomatis</button>
+                        </div>
                         <select id="type" name="type" required class="w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                             @foreach ($types as $key => $label)
                                 <option value="{{ $key }}" @selected(old('type', 'cuti') === $key)>{{ $label }}</option>
                             @endforeach
                         </select>
+                        <p class="mt-1 text-xs text-gray-500">Pilih jenis surat lalu sesuaikan isi template sesuai kebutuhan.</p>
                     </div>
 
                     <div id="leave-dates" class="grid grid-cols-1 gap-4 sm:grid-cols-2" style="display: none;">
@@ -134,10 +138,64 @@
     @push('scripts')
         <script>
             (function () {
+                const userMeta = @js([
+                    'name' => auth()->user()->name,
+                    'nip' => auth()->user()->employee?->nip ?? '-',
+                    'position' => auth()->user()->employee?->jobPosition?->nama ?? (auth()->user()->hasAppRole('salesman') ? 'Salesman' : (auth()->user()->hasAppRole('driver') ? 'Driver' : 'Pegawai')),
+                    'branch' => auth()->user()->officeBranch?->nama ?? '-',
+                ]);
+
+                const templates = {
+                    cuti: {
+                        recipient: 'Head of Human Capital',
+                        subject: 'Permohonan Izin / Cuti',
+                        body: `Dengan hormat,\n\nSaya yang bertanda tangan di bawah ini:\nNama    : ${userMeta.name}\nNIP     : ${userMeta.nip}\nJabatan : ${userMeta.position}\nCabang  : ${userMeta.branch}\n\nDengan ini mengajukan permohonan izin / cuti sesuai periode yang tercantum di atas dikarenakan keperluan [tuliskan alasan].\n\nDemikian permohonan ini saya sampaikan. Atas perhatian dan persetujuannya, saya ucapkan terima kasih.`,
+                    },
+                    pengantar: {
+                        recipient: '[Nama Tujuan / Instansi]',
+                        subject: 'Surat Pengantar',
+                        body: `Dengan hormat,\n\nSehubungan dengan [tuliskan keperluan], bersama surat ini kami menerangkan dan mengantarkan berkas/kegiatan terkait atas nama:\nNama    : ${userMeta.name}\nNIP     : ${userMeta.nip}\nJabatan : ${userMeta.position}\nCabang  : ${userMeta.branch}\n\nDemikian surat pengantar ini dibuat untuk dapat dipergunakan sebagaimana mestinya. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.`,
+                    },
+                    internal: {
+                        recipient: '[Unit / Divisi Tujuan]',
+                        subject: 'Penyampaian Informasi Internal',
+                        body: `Dengan hormat,\n\nSehubungan dengan operasional pada ${userMeta.branch}, bersama ini kami menyampaikan informasi sebagai berikut:\n\n[Tuliskan detail informasi, kebutuhan koordinasi, atau tindak lanjut yang diperlukan.]\n\nDemikian surat internal ini disampaikan untuk menjadi perhatian dan ditindaklanjuti sebagaimana mestinya. Terima kasih.`,
+                    },
+                    eksternal: {
+                        recipient: '[Nama Perusahaan / Instansi Eksternal]',
+                        subject: 'Surat Pemberitahuan / Permohonan',
+                        body: `Dengan hormat,\n\nMelalui surat ini, kami dari ${userMeta.branch} bermaksud menyampaikan hal sebagai berikut:\n\n[Tuliskan maksud, tujuan, dan rincian permintaan/pemberitahuan.]\n\nDemikian surat ini kami sampaikan. Atas perhatian dan kerja sama yang baik, kami ucapkan terima kasih.`,
+                    },
+                    nota_dinas: {
+                        recipient: '[Pejabat / Atasan Terkait]',
+                        subject: 'Nota Dinas - [Topik]',
+                        body: `Dengan hormat,\n\nBersama nota dinas ini, kami melaporkan / mengusulkan hal berikut:\n\n1. Latar Belakang:\n   [Tuliskan latar belakang singkat.]\n\n2. Usulan / Tindak Lanjut:\n   [Tuliskan usulan atau tindak lanjut.]\n\nDemikian nota dinas ini disampaikan untuk mendapatkan arahan dan persetujuan lebih lanjut. Terima kasih.`,
+                    },
+                };
+
                 const typeSelect = document.getElementById('type');
+                const recipientInput = document.getElementById('recipient');
+                const subjectInput = document.getElementById('subject');
+                const bodyInput = document.getElementById('body');
+                const applyTemplateBtn = document.getElementById('apply-template');
                 const leaveDates = document.getElementById('leave-dates');
                 const leaveStart = document.getElementById('leave_start');
                 const leaveEnd = document.getElementById('leave_end');
+
+                let userEdited = Boolean(recipientInput.value || subjectInput.value || bodyInput.value);
+                [recipientInput, subjectInput, bodyInput].forEach(function (el) {
+                    el.addEventListener('input', function () { userEdited = true; });
+                });
+
+                function applyTemplate(force) {
+                    const tpl = templates[typeSelect.value];
+                    if (!tpl) return;
+                    if (!force && userEdited) return;
+                    recipientInput.value = tpl.recipient;
+                    subjectInput.value = tpl.subject;
+                    bodyInput.value = tpl.body;
+                    userEdited = false;
+                }
 
                 function toggleLeaveDates() {
                     const isCuti = typeSelect.value === 'cuti';
@@ -145,8 +203,22 @@
                     leaveStart.required = isCuti;
                     leaveEnd.required = isCuti;
                 }
-                typeSelect.addEventListener('change', toggleLeaveDates);
+
+                typeSelect.addEventListener('change', function () {
+                    toggleLeaveDates();
+                    applyTemplate(false);
+                });
+                applyTemplateBtn.addEventListener('click', function () {
+                    if (userEdited && !confirm('Ganti isi surat saat ini dengan template bawaan?')) {
+                        return;
+                    }
+                    applyTemplate(true);
+                });
+
                 toggleLeaveDates();
+                if (!userEdited) {
+                    applyTemplate(true);
+                }
 
                 const canvas = document.getElementById('signature-canvas');
                 const ctx = canvas.getContext('2d');
