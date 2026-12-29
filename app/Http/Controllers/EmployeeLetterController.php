@@ -66,10 +66,14 @@ class EmployeeLetterController extends Controller
         if ($company === '') {
             throw ValidationException::withMessages(['company' => 'Nama perusahaan belum diatur. Hubungi administrator.']);
         }
+        $cabangId = $request->user()->cabang_id;
+        if (! $cabangId) {
+            throw ValidationException::withMessages(['cabang_id' => 'Cabang pengguna belum diatur. Hubungi administrator.']);
+        }
         $token = (string) Str::uuid();
         $letter = EmployeeLetter::create([
             'verification_token' => $token, 'number' => 'SUR-'.now()->format('Ymd').'-'.strtoupper(substr(str_replace('-', '', $token), 0, 12)),
-            'user_id' => $request->user()->id, 'cabang_id' => $request->user()->cabang_id,
+            'user_id' => $request->user()->id, 'cabang_id' => $cabangId,
             'creator_name' => $request->user()->name, 'company_name' => $company,
             'type' => $data['type'], 'recipient' => $data['recipient'], 'subject' => $data['subject'],
             'attachment' => $data['attachment'] ?? null, 'body' => $data['body'],
@@ -144,19 +148,29 @@ class EmployeeLetterController extends Controller
     {
         if (! str_starts_with($data, 'data:image/png;base64,')) throw ValidationException::withMessages(['signature' => 'Tanda tangan harus berupa gambar PNG.']);
         $bytes = base64_decode(substr($data, 22), true);
-        $info = $bytes !== false && strlen($bytes) <= 262144 ? @getimagesizefromstring($bytes) : false;
+        $signature = "\x89PNG\r\n\x1a\n";
+        if ($bytes === false || strlen($bytes) > 262144 || ! str_starts_with($bytes, $signature)) {
+            throw ValidationException::withMessages(['signature' => 'Gambar tanda tangan tidak valid.']);
+        }
+        $info = @getimagesizefromstring($bytes);
         if (! $info || $info[2] !== IMAGETYPE_PNG || $info[0] < 10 || $info[1] < 10 || $info[0] > 1600 || $info[1] > 800) {
             throw ValidationException::withMessages(['signature' => 'Gambar tanda tangan tidak valid.']);
         }
-        $image = @imagecreatefromstring($bytes);
-        if (! $image) throw ValidationException::withMessages(['signature' => 'Gambar tanda tangan tidak valid.']);
-        $ink = 0;
-        for ($y = 0; $y < $info[1] && $ink < 8; $y++) for ($x = 0; $x < $info[0] && $ink < 8; $x++) {
-            $color = imagecolorsforindex($image, imagecolorat($image, $x, $y));
-            if ($color['alpha'] < 110 && $color['red'] + $color['green'] + $color['blue'] < 450) $ink++;
+        if (function_exists('imagecreatefromstring')) {
+            $image = @imagecreatefromstring($bytes);
+            if (! $image) {
+                throw ValidationException::withMessages(['signature' => 'Gambar tanda tangan tidak valid.']);
+            }
+            $ink = 0;
+            for ($y = 0; $y < $info[1] && $ink < 8; $y++) for ($x = 0; $x < $info[0] && $ink < 8; $x++) {
+                $color = imagecolorsforindex($image, imagecolorat($image, $x, $y));
+                if ($color['alpha'] < 110 && $color['red'] + $color['green'] + $color['blue'] < 450) $ink++;
+            }
+            imagedestroy($image);
+            if ($ink < 8) {
+                throw ValidationException::withMessages(['signature' => 'Silakan gambar tanda tangan terlebih dahulu.']);
+            }
         }
-        imagedestroy($image);
-        if ($ink < 8) throw ValidationException::withMessages(['signature' => 'Silakan gambar tanda tangan terlebih dahulu.']);
         return base64_encode($bytes);
     }
 }
