@@ -7,6 +7,10 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Docker FPM dan Nginx
+
+Konfigurasi alternatif `docker-compose.yml` menggunakan PHP-FPM dan Nginx, dengan volume database dan storage tersendiri. Jalankan secara eksplisit dengan `docker compose -f docker-compose.yml ...`, karena Compose memilih `compose.yaml` secara default. Siapkan `.env` menggunakan `docker/setup.ps1` hanya jika file tersebut belum ada. Jangan jalankan kedua konfigurasi pada port yang sama. Migration harus dijalankan secara manual setelah status database diperiksa.
+
 ## Development Docker: Rebuild Otomatis
 
 Gunakan Docker Compose 2.22 atau lebih baru. Konfigurasi development ada di `compose.dev.yaml`; jalankan dari root project:

@@ -1,6 +1,8 @@
 .git
 .env
 .env.*
+**/.env
+**/.env.*
 configenv*
 auth.json
 
@@ -20,9 +22,12 @@ public/storage
 *.sql
 *.sqlite
 *.sqlite-*
+*.sqlite3
 *.db
 *.dump
 *.bak
 *.zip
 *.rar
 *.7z
+*.pem
+*.key
