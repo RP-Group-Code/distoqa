@@ -57,7 +57,7 @@
         .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; color: #16443a; }
         .mobile-notice-error { color: #912c30; background: #fbe8e8; }
         .mobile-bottom { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dce7e8; padding-bottom: env(safe-area-inset-bottom); }
-        .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; }
+        .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .2rem; }
         .mobile-bottom a { min-height: 3.3rem; display: grid; place-items: center; padding: .3rem; font-size: .78rem; text-align: center; font-weight: 650; border-top: 3px solid transparent; }
         .mobile-bottom [aria-current="page"] { border-top-color: #17675d; color: #125a52; background: #eff9f7; }
         .mobile-app :focus-visible { outline: 2px solid #17675d; outline-offset: 2px; }
@@ -108,8 +108,7 @@
     <nav class="mobile-bottom" aria-label="Navigasi utama">
         <div class="mobile-wrap">
             <a href="{{ route('mobile.dashboard') }}" @if (request()->routeIs('mobile.dashboard')) aria-current="page" @endif>Dashboard</a>
-            <a href="{{ route('mobile.listing', $primary) }}" @if ($section === $primary || request()->routeIs('mobile.sales-orders.*')) aria-current="page" @endif>{{ $salesman ? 'Sales Order' : 'Mobil' }}</a>
-            <a href="{{ route('mobile.listing', 'loads') }}" @if ($section === 'loads') aria-current="page" @endif>Load Barang</a>
+            <a href="{{ route('mobile.letters.index') }}" @if (request()->routeIs('mobile.letters.*')) aria-current="page" @endif>Administrasi</a>
             <a href="{{ route('mobile.profile') }}" @if (request()->routeIs('mobile.profile')) aria-current="page" @endif>Profil</a>
         </div>
     </nav>

@@ -11,6 +11,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryReceiptController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeLetterController;
 use App\Http\Controllers\EmployeeProfileChangeController;
 use App\Http\Controllers\EmployeeTransferController;
 use App\Http\Controllers\GoodStockController;
@@ -48,6 +49,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('auth/login');
 });
+Route::get('/verifikasi-surat/{token}', [EmployeeLetterController::class, 'verify'])->middleware('signed')->whereUuid('token')->name('letters.verify');
 
 Route::middleware([
     'auth:sanctum',
@@ -62,6 +64,13 @@ Route::middleware([
 
     Route::middleware(['twofactor.enforced', 'branch.context'])->group(function () {
         Route::prefix('human-capital')->name('human-capital.')->middleware('role.access')->group(function () {
+            Route::get('surat', [EmployeeLetterController::class, 'index'])->name('letters.index');
+            Route::get('surat/buat', [EmployeeLetterController::class, 'create'])->name('letters.create');
+            Route::post('surat', [EmployeeLetterController::class, 'store'])->name('letters.store');
+            Route::get('surat/{id}', [EmployeeLetterController::class, 'show'])->whereNumber('id')->name('letters.show');
+            Route::get('surat/{id}/cetak', [EmployeeLetterController::class, 'print'])->whereNumber('id')->name('letters.print');
+            Route::get('surat/{id}/unduh', [EmployeeLetterController::class, 'download'])->whereNumber('id')->name('letters.download');
+            Route::post('surat/{id}/setujui', [EmployeeLetterController::class, 'approve'])->whereNumber('id')->name('letters.approve');
             Route::get('manager-self-service', [EmployeeProfileChangeController::class, 'index'])->name('profile-changes.index');
             Route::post('manager-self-service/{id}', [EmployeeProfileChangeController::class, 'review'])->whereNumber('id')->name('profile-changes.review');
             Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
@@ -81,6 +90,12 @@ Route::middleware([
         Route::post('user-activity/heartbeat', [AuditLogController::class, 'heartbeat'])->middleware('throttle:30,1')->name('user-activity.heartbeat');
 
         Route::prefix('mobile')->name('mobile.')->middleware('can:use-mobile-workspace')->group(function () {
+            Route::get('administrasi', [EmployeeLetterController::class, 'index'])->name('letters.index');
+            Route::get('administrasi/buat', [EmployeeLetterController::class, 'create'])->name('letters.create');
+            Route::post('administrasi', [EmployeeLetterController::class, 'store'])->name('letters.store');
+            Route::get('administrasi/{id}', [EmployeeLetterController::class, 'show'])->whereNumber('id')->name('letters.show');
+            Route::get('administrasi/{id}/cetak', [EmployeeLetterController::class, 'print'])->whereNumber('id')->name('letters.print');
+            Route::get('administrasi/{id}/unduh', [EmployeeLetterController::class, 'download'])->whereNumber('id')->name('letters.download');
             Route::get('/', [MobileWorkspaceController::class, 'dashboard'])->name('dashboard');
             Route::get('profil', [MobileWorkspaceController::class, 'profile'])->name('profile');
             Route::get('data/{section}', [MobileWorkspaceController::class, 'listing'])

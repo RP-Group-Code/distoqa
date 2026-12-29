@@ -16,7 +16,7 @@ class UseBranchContext
 
         $allEmployees = $branch->kode === '0021'
             && ($request->user()->isPowerAdmin() || $request->user()->hasAppRole('hc'))
-            && $request->routeIs('human-capital.employees.*', 'human-capital.profile-changes.*', 'human-capital.transfers.*');
+            && $request->routeIs('human-capital.employees.*', 'human-capital.profile-changes.*', 'human-capital.transfers.*', 'human-capital.letters.*');
         $request->attributes->set('hc_all_branches', $allEmployees);
         $request->attributes->set(BranchData::REQUEST_ATTRIBUTE, $allEmployees ? null : (int) $branch->id);
 
