@@ -66,10 +66,20 @@ class AuditLogController extends Controller
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'battery' => ['nullable', 'integer', 'between:0,100'],
+            'location_sharing' => ['sometimes', 'boolean'],
             'user_id' => ['prohibited'], 'session_key' => ['prohibited'], 'runtime_seconds' => ['prohibited'],
             'action' => ['prohibited'], 'login_at' => ['prohibited'], 'logout_at' => ['prohibited'],
         ]);
         $recorder->touch($request->user(), $request, $device);
+
+        if (($device['location_sharing'] ?? null) === false) {
+            $request->session()->forget('transaction_location');
+        } elseif (isset($device['latitude'], $device['longitude']) && ($device['location_sharing'] ?? null) === true) {
+            $request->session()->put('transaction_location', [
+                'user_id' => $request->user()->id,
+                'reported_at' => now()->timestamp,
+            ]);
+        }
 
         return response()->noContent();
     }

@@ -5,6 +5,10 @@
     $branch = $user->officeBranch;
     $name = $employee?->nama ?: $user->name;
     $initials = str($name)->squish()->explode(' ')->take(2)->map(fn ($word) => mb_substr($word, 0, 1))->implode('');
+    $changeFields = ['Nama lengkap' => 'nama', 'Tempat lahir' => 'tempat_lahir', 'Tanggal lahir' => 'tanggal_lahir', 'Jenis kelamin' => 'jenis_kelamin', 'Nomor telepon' => 'kontak', 'Email' => 'email', 'Alamat' => 'alamat'];
+    $changesAvailable = \Illuminate\Support\Facades\Schema::hasTable('employee_profile_changes');
+    $pendingChanges = $employee && $changesAvailable ? \Illuminate\Support\Facades\DB::table('employee_profile_changes')->where('employee_id', $employee->id)->where('user_id', $user->id)->where('status', 'pending')->get()->keyBy('field') : collect();
+    $reviewedChanges = $employee && $changesAvailable ? \Illuminate\Support\Facades\DB::table('employee_profile_changes')->where('employee_id', $employee->id)->where('user_id', $user->id)->whereIn('status', ['approved', 'rejected'])->orderByDesc('id')->get()->unique('field')->keyBy('field') : collect();
     $sections = [
         'Data pribadi' => [
             'Nama lengkap' => $name,
@@ -13,7 +17,7 @@
             'Tanggal lahir' => $employee?->tanggal_lahir?->format('d/m/Y'),
             'Jenis kelamin' => ['male' => 'Laki-laki', 'female' => 'Perempuan'][$employee?->jenis_kelamin] ?? null,
             'Nomor telepon' => $employee?->kontak,
-            'Email' => $employee?->email ?: $user->email,
+            'Email' => $employee ? $employee->email : $user->email,
             'Alamat' => $employee?->alamat,
         ],
         'Kepegawaian' => [
@@ -73,6 +77,9 @@
         @unless ($employee)
             <p class="mt-4 text-sm">Akun ini belum terhubung dengan data pegawai. Hubungi Human Capital untuk melengkapinya.</p>
         @endunless
+        @if (session('success')) <p class="mt-4 text-sm text-green-700" role="status">{{ session('success') }}</p> @endif
+        @if ($errors->any()) <div class="mt-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div> @endif
+        @if ($employee && ! $changesAvailable) <p class="mt-4 text-sm text-gray-500">Pengajuan perubahan data belum tersedia. Hubungi Human Capital.</p> @endif
         <div class="staff-sections">
             @foreach ($sections as $heading => $fields)
                 <section class="border border-gray-200 bg-white">
@@ -81,7 +88,32 @@
                         @foreach ($fields as $label => $value)
                             <div>
                                 <dt class="text-gray-500">{{ $label }}</dt>
-                                <dd>{{ filled($value) ? $value : '—' }}</dd>
+                                <dd>
+                                    {{ filled($value) ? $value : '—' }}
+                                    @php $field = $heading === 'Data pribadi' ? ($changeFields[$label] ?? null) : null; @endphp
+                                    @if ($employee && $changesAvailable && $field)
+                                        @if ($pendingChanges->has($field))
+                                            <span class="block mt-1 text-xs text-amber-700">Pending: {{ $pendingChanges[$field]->new_value ?? '—' }}</span>
+                                        @else
+                                            @if ($reviewedChanges->has($field)) <span class="block mt-1 text-xs text-gray-500">Pengajuan terakhir: {{ $reviewedChanges[$field]->status === 'approved' ? 'Disetujui' : 'Ditolak' }}</span> @endif
+                                            <details class="mt-1 text-sm font-normal">
+                                                <summary class="cursor-pointer text-indigo-600">Ajukan perubahan</summary>
+                                                <form method="POST" action="{{ route('profile-changes.store') }}" class="mt-2 space-y-2">
+                                                    @csrf
+                                                    <input type="hidden" name="field" value="{{ $field }}">
+                                                    @if ($field === 'jenis_kelamin')
+                                                        <select name="value" aria-label="{{ $label }}" class="w-full rounded border-gray-300"><option value="">—</option><option value="male" @selected($employee->jenis_kelamin === 'male')>Laki-laki</option><option value="female" @selected($employee->jenis_kelamin === 'female')>Perempuan</option></select>
+                                                    @elseif ($field === 'alamat')
+                                                        <textarea name="value" aria-label="{{ $label }}" maxlength="5000" class="w-full rounded border-gray-300">{{ $employee->alamat }}</textarea>
+                                                    @else
+                                                        <input name="value" aria-label="{{ $label }}" type="{{ $field === 'tanggal_lahir' ? 'date' : ($field === 'email' ? 'email' : 'text') }}" value="{{ $field === 'tanggal_lahir' ? $employee->tanggal_lahir?->format('Y-m-d') : $employee->{$field} }}" class="w-full rounded border-gray-300">
+                                                    @endif
+                                                    <button type="submit" class="rounded bg-indigo-600 px-3 py-1 text-white">Kirim pengajuan</button>
+                                                </form>
+                                            </details>
+                                        @endif
+                                    @endif
+                                </dd>
                             </div>
                         @endforeach
                     </dl>

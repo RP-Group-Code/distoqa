@@ -84,6 +84,50 @@ class UserActivityLogTest extends TestCase
         $this->withoutVite();
     }
 
+    public function test_profile_changes_require_branch_admin_review_and_preserve_current_data(): void
+    {
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        $user = $this->account('Salesman');
+        $position = DB::table('jabatan')->insertGetId(['kode' => 'PROFILE', 'nama' => 'Sales', 'status' => 'active']);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => 'PROFILE-1', 'nama' => 'Nama Lama', 'user_id' => $user->id, 'jabatan_id' => $position, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Baru'])->assertSessionHasNoErrors();
+        $change = DB::table('employee_profile_changes')->first();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Lama']);
+        $this->assertSame('pending', $change->status);
+        $this->get(route('mobile.profile'))->assertOk()->assertSee('Pending:')->assertSee('Nama Baru');
+        $this->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Lain'])->assertSessionHasErrors('value');
+        $this->post(route('profile-changes.store'), ['field' => 'salary', 'value' => '999'])->assertSessionHasErrors('field');
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertForbidden();
+        $this->actingAs($this->account('Admin', $this->jakarta))->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertNotFound();
+        $this->actingAs($this->account('Admin'))->get(route('human-capital.profile-changes.index'))->assertOk()->assertSee('Nama Lama')->assertSee('Nama Baru');
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Baru']);
+        $this->assertDatabaseHas('employee_profile_changes', ['id' => $change->id, 'status' => 'approved']);
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertStatus(409);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Ketiga'])->assertSessionHasNoErrors();
+        $next = DB::table('employee_profile_changes')->latest('id')->first();
+        DB::table('pegawai')->where('id', $employee)->update(['nama' => 'Nama Oleh HC']);
+        $this->actingAs($this->account('Admin'))->post(route('human-capital.profile-changes.review', $next->id), ['decision' => 'approved'])->assertSessionHasErrors('decision');
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Oleh HC']);
+        $this->actingAs($this->account('Admin'))->post(route('human-capital.profile-changes.review', $next->id), ['decision' => 'rejected'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Oleh HC']);
+        $this->assertDatabaseHas('employee_profile_changes', ['id' => $next->id, 'status' => 'rejected']);
+    }
+
+    public function test_finance_transactions_require_a_recent_location_report_for_the_current_user(): void
+    {
+        $this->actingAs($this->account('Finance'));
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'))->assertSessionHas('location_required');
+        $this->postJson(route('sales-orders.store'), [])->assertForbidden();
+        $this->postJson(route('user-activity.heartbeat'), ['latitude' => 0, 'longitude' => 0, 'location_sharing' => true])->assertNoContent();
+        $this->get(route('sales-orders.index'))->assertOk();
+        $this->travel(4)->minutes();
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'));
+        $this->postJson(route('user-activity.heartbeat'), ['latitude' => 0, 'longitude' => 0, 'location_sharing' => true])->assertNoContent();
+        $this->postJson(route('user-activity.heartbeat'), ['location_sharing' => false])->assertNoContent();
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'));
+    }
+
     public function test_login_logout_events_and_runtime_are_recorded_without_reopening_a_closed_session(): void
     {
         $this->travelTo(now()->setTime(8, 0));

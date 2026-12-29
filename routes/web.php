@@ -11,6 +11,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\DeliveryReceiptController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\EmployeeProfileChangeController;
 use App\Http\Controllers\EmployeeTransferController;
 use App\Http\Controllers\GoodStockController;
 use App\Http\Controllers\GroupCustomerController;
@@ -41,6 +42,7 @@ use App\Http\Controllers\TwoFactorSetupController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WarehouseLoadController;
+use App\Http\Middleware\RequireTransactionLocation;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -60,6 +62,8 @@ Route::middleware([
 
     Route::middleware(['twofactor.enforced', 'branch.context'])->group(function () {
         Route::prefix('human-capital')->name('human-capital.')->middleware('role.access')->group(function () {
+            Route::get('manager-self-service', [EmployeeProfileChangeController::class, 'index'])->name('profile-changes.index');
+            Route::post('manager-self-service/{id}', [EmployeeProfileChangeController::class, 'review'])->whereNumber('id')->name('profile-changes.review');
             Route::resource('users', HumanCapitalUserController::class)->except(['show', 'destroy']);
             Route::delete('teams/{team}', [HumanCapitalUserController::class, 'destroyTeam'])->name('teams.destroy');
             Route::resource('employees', EmployeeController::class);
@@ -71,6 +75,7 @@ Route::middleware([
         });
 
         Route::view('/profil-saya', 'profile.detail')->name('profile.detail');
+        Route::post('/profil-saya/perubahan', [EmployeeProfileChangeController::class, 'store'])->name('profile-changes.store');
         Route::get('/dashboard', [BranchTransactionController::class, 'dashboard'])->name('dashboard');
         Route::get('administrasi-log-data/log-user', [AuditLogController::class, 'index'])->middleware('role.access')->name('user-logs.index');
         Route::post('user-activity/heartbeat', [AuditLogController::class, 'heartbeat'])->middleware('throttle:30,1')->name('user-activity.heartbeat');
@@ -247,29 +252,29 @@ Route::middleware([
             ->names('units');
 
         Route::get('cetak-transaksi/{type}/{id}', TransactionPrintController::class)
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', RequireTransactionLocation::class])
             ->whereIn('type', ['sales-orders', 'sales-invoices', 'penjualans', 'purchase-orders', 'purchase-invoices', 'pembelians'])
             ->whereNumber('id')
             ->name('transactions.print');
 
         Route::resource('purchase-order', PurchaseOrderController::class)
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['purchase-order' => 'purchaseOrder'])
             ->names('purchase-orders');
 
         Route::post('purchase-order/bulk-status', [PurchaseOrderController::class, 'bulkUpdateStatus'])
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->name('purchase-orders.bulk-status');
 
         Route::resource('invoice-pembelian', PurchaseInvoiceController::class)
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['invoice-pembelian' => 'purchaseInvoice'])
             ->names('purchase-invoices');
 
         Route::post('invoice-pembelian/bulk-status', [PurchaseInvoiceController::class, 'bulkUpdateStatus'])
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->name('purchase-invoices.bulk-status');
 
         Route::resource('harga-beli', PurchasePriceController::class)
@@ -279,31 +284,31 @@ Route::middleware([
             ->names('purchase-prices');
 
         Route::post('sales-order/bulk-status', [SalesOrderController::class, 'bulkUpdateStatus'])
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->name('sales-orders.bulk-status');
 
         Route::resource('sales-order', SalesOrderController::class)
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['sales-order' => 'salesOrder'])
             ->names('sales-orders');
 
         Route::resource('penjualan', PenjualanController::class)
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->except(['show', 'create', 'store'])
             ->parameters(['penjualan' => 'penjualan'])
             ->names('penjualans');
 
         Route::get('pembelian', [PembelianController::class, 'index'])
-            ->middleware('role.access:finance')
+            ->middleware(['role.access:finance', RequireTransactionLocation::class])
             ->name('pembelians.index');
 
         Route::post('sales-invoice/bulk-status', [SalesInvoiceController::class, 'bulkUpdateStatus'])
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->name('sales-invoices.bulk-status');
 
         Route::resource('sales-invoice', SalesInvoiceController::class)
-            ->middleware(['role.access:finance', ConfirmTransactionStatus::class])
+            ->middleware(['role.access:finance', RequireTransactionLocation::class, ConfirmTransactionStatus::class])
             ->except(['show'])
             ->parameters(['sales-invoice' => 'salesInvoice'])
             ->names('sales-invoices');
