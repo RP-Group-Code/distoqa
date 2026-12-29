@@ -20,28 +20,30 @@
                 <div class="overflow-x-auto" tabindex="0" aria-label="Tabel log user, dapat digeser ke kanan">
                     <table data-datatable="false" class="min-w-full divide-y divide-gray-200 text-left text-sm">
                         <thead class="bg-gray-50 text-gray-500"><tr>
-                            @foreach (['User', 'Nama', 'Last Transaksi', 'Last Action', 'Last Logon', 'Last Logout', 'Last Latitude', 'Last Longitude', 'Last Battery', 'Total Runtime'] as $heading)<th class="whitespace-nowrap px-3 py-3">{{ $heading }}</th>@endforeach
+                            @foreach (['User', 'Nama', 'Last Menu / Aksi', 'Last Transaksi', 'Last Action', 'Last Logon', 'Last Logout', 'Last Latitude', 'Last Longitude', 'Last Battery', 'Total Runtime'] as $heading)<th class="whitespace-nowrap px-3 py-3">{{ $heading }}</th>@endforeach
                         </tr></thead>
                         <tbody class="divide-y divide-gray-100">
                             @forelse ($users as $user)
                                 @php
                                     $transaction = $lastTransactions->get($user->last_transaction_id);
-                                    $cells = [$user->name, $transaction?->document_no ?? '—', $transaction?->action ?? 'Belum ada transaksi', $dateTime($user->last_logon), $dateTime($user->last_logout), $user->last_latitude ?? 'Tidak tersedia', $user->last_longitude ?? 'Tidak tersedia', $user->last_battery !== null ? $user->last_battery.'%' : 'Tidak tersedia', $runtime($user->runtime_seconds ?? 0)];
+                                    $activity = $lastActivities->get($user->last_activity_id);
+                                    $cells = [$user->name, $activity?->document_no ?? 'Belum tercatat', $transaction?->document_no ?? '—', $transaction?->action ?? 'Belum ada transaksi', $dateTime($user->last_logon), $dateTime($user->last_logout), $user->last_latitude ?? 'Tidak tersedia', $user->last_longitude ?? 'Tidak tersedia', $user->last_battery !== null ? $user->last_battery.'%' : 'Tidak tersedia', $runtime($user->runtime_seconds ?? 0)];
                                 @endphp
                                 <tr>
                                     <td class="px-3 py-3"><a href="{{ route('user-logs.index', ['user' => $user->id]) }}#riwayat-user" class="font-medium text-indigo-600">{{ $user->username ?: '#'.$user->id }}</a><span class="mt-1 block text-xs {{ $user->online ? 'text-emerald-600' : 'text-gray-400' }}">{{ $user->online ? 'Sesi aktif' : 'Tidak aktif' }}</span></td>
                                     @foreach ($cells as $index => $value)
-                                        <td class="px-3 py-3 {{ in_array($index, [3, 4, 8], true) ? 'whitespace-nowrap' : '' }}">{{ $value }}
-                                            @if ($index === 1 && $transaction)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($transaction->occurred_at) }}</span>@endif
-                                            @if ($index === 2 && $transaction?->status)<span class="mt-1 block text-xs text-gray-400">{{ $transaction->status }}</span>@endif
-                                            @if ($index === 5 && $user->location_reported_at)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($user->location_reported_at) }}</span>@endif
-                                            @if ($index === 7 && $user->battery_reported_at)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($user->battery_reported_at) }}</span>@endif
-                                            @if ($index === 8)<span class="mt-1 block text-xs text-gray-400">jam:menit:detik</span>@endif
+                                        <td class="px-3 py-3 {{ in_array($index, [4, 5, 9], true) ? 'whitespace-nowrap' : '' }}">{{ $value }}
+                                            @if ($index === 1 && $activity)<span class="mt-1 block text-xs font-medium text-indigo-600">{{ $activity->action }}</span><span class="block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($activity->occurred_at) }}</span>@endif
+                                            @if ($index === 2 && $transaction)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($transaction->occurred_at) }}</span>@endif
+                                            @if ($index === 3 && $transaction?->status)<span class="mt-1 block text-xs text-gray-400">{{ $transaction->status }}</span>@endif
+                                            @if ($index === 6 && $user->location_reported_at)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($user->location_reported_at) }}</span>@endif
+                                            @if ($index === 8 && $user->battery_reported_at)<span class="mt-1 block whitespace-nowrap text-xs text-gray-400">{{ $dateTime($user->battery_reported_at) }}</span>@endif
+                                            @if ($index === 9)<span class="mt-1 block text-xs text-gray-400">jam:menit:detik</span>@endif
                                         </td>
                                     @endforeach
                                 </tr>
                             @empty
-                                <tr><td colspan="10" class="px-3 py-8 text-center text-gray-500">User tidak ditemukan.</td></tr>
+                                <tr><td colspan="11" class="px-3 py-8 text-center text-gray-500">User tidak ditemukan.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

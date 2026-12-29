@@ -22,6 +22,7 @@ class AuditLogController extends Controller
         $ready = $recorder->available();
         $users = $history = $sessions = $selectedUser = null;
         $lastTransactions = collect();
+        $lastActivities = collect();
         if ($ready) {
             $now = now()->toDateTimeString();
             $end = '(CASE WHEN ended_at IS NOT NULL THEN ended_at WHEN expires_at < ? THEN expires_at ELSE ? END)';
@@ -34,9 +35,12 @@ class AuditLogController extends Controller
                 ->groupBy('user_id');
             $latestTransaction = AuditLog::whereColumn('user_id', 'users.id')->where('cabang_id', BranchData::id())
                 ->where('kind', 'transaction')->latest('id')->limit(1)->select('id');
+            $latestActivity = AuditLog::whereColumn('user_id', 'users.id')->where('cabang_id', BranchData::id())
+                ->where('kind', 'activity')->latest('id')->limit(1)->select('id');
             $users = BranchData::table('users')->leftJoinSub($totals, 'activity', fn ($join) => $join->on('activity.user_id', '=', 'users.id'))
                 ->select('users.id', 'users.username', 'users.name', 'activity.runtime_seconds', 'activity.last_logon', 'activity.last_logout', 'activity.last_seen', 'activity.online')
                 ->selectSub($latestTransaction, 'last_transaction_id')
+                ->selectSub($latestActivity, 'last_activity_id')
                 ->addSelect([
                     'last_latitude' => $this->deviceValue('latitude', 'location_reported_at'),
                     'last_longitude' => $this->deviceValue('longitude', 'location_reported_at'),
@@ -47,6 +51,7 @@ class AuditLogController extends Controller
                 ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query->where('users.username', 'like', '%'.$search.'%')->orWhere('users.name', 'like', '%'.$search.'%')))
                 ->orderBy('users.name')->orderBy('users.id')->paginate(15)->withQueryString();
             $lastTransactions = AuditLog::where('cabang_id', BranchData::id())->whereIn('id', $users->pluck('last_transaction_id')->filter())->get()->keyBy('id');
+            $lastActivities = AuditLog::where('cabang_id', BranchData::id())->whereIn('id', $users->pluck('last_activity_id')->filter())->get()->keyBy('id');
             if (isset($filters['user'])) {
                 $selectedUser = BranchData::table('users')->where('id', $filters['user'])->first(['id', 'username', 'name']);
                 abort_unless($selectedUser, 404);
@@ -57,7 +62,7 @@ class AuditLogController extends Controller
             }
         }
 
-        return view('user-logs.index', compact('ready', 'users', 'lastTransactions', 'search', 'selectedUser', 'history', 'sessions'));
+        return view('user-logs.index', compact('ready', 'users', 'lastTransactions', 'lastActivities', 'search', 'selectedUser', 'history', 'sessions'));
     }
 
     public function heartbeat(Request $request, UserActivityRecorder $recorder): Response

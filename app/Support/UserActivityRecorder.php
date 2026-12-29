@@ -92,6 +92,22 @@ class UserActivityRecorder
         });
     }
 
+    public function activity(User $user, Request $request, string $action, string $menu, ?string $routeKey = null): void
+    {
+        $this->safely(function () use ($user, $request, $action, $menu, $routeKey) {
+            DB::transaction(function () use ($user, $request, $action, $menu, $routeKey) {
+                $session = $this->currentSession($user, $request);
+                $this->writeLog($user, $session, [
+                    'kind' => 'activity',
+                    'action' => mb_substr($action, 0, 100),
+                    'document_type' => $routeKey ? mb_substr($routeKey, 0, 64) : null,
+                    'document_no' => mb_substr($menu, 0, 255),
+                    'status' => $request->method(),
+                ]);
+            }, 3);
+        });
+    }
+
     private function currentSession(User $user, Request $request): ?UserActivitySession
     {
         $key = $request->hasSession() ? $request->session()->get(self::SESSION_ATTRIBUTE) : null;

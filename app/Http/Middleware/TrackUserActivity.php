@@ -29,6 +29,57 @@ class TrackUserActivity
         'stocks' => ['stok_barang', 'Saldo Stok'],
     ];
 
+    private const MENU_LABELS = [
+        'dashboard' => 'Dashboard',
+        'mobile.dashboard' => 'Dashboard Mobile',
+        'mobile.profile' => 'Profil Mobile',
+        'mobile.listing' => 'Data Mobile',
+        'mobile.letters' => 'Administrasi Surat',
+        'mobile.sales-orders' => 'Sales Order Mobile',
+        'human-capital.letters' => 'Surat HC',
+        'human-capital.users' => 'Manage User',
+        'human-capital.employees' => 'Manage Pegawai',
+        'human-capital.positions' => 'Manage Jabatan',
+        'human-capital.branches' => 'E-Branch',
+        'human-capital.transfers' => 'Employment Lifecycle',
+        'human-capital.profile-changes' => 'Manager Self-Service (MSS)',
+        'human-capital.organization-chart' => 'Struktur Organisasi',
+        'user-logs' => 'Log Aktivitas User',
+        'sales-orders' => 'Sales Order',
+        'delivery-receipts' => 'Konfirmasi Penerimaan',
+        'deliveries' => 'Delivery Order',
+        'warehouse-loads' => 'Load Barang',
+        'sales-invoices' => 'Sales Invoice',
+        'penjualans' => 'Penjualan',
+        'purchase-orders' => 'Purchase Order',
+        'purchase-invoices' => 'Purchase Invoice',
+        'good-stocks' => 'Good Stock',
+        'bad-stocks' => 'Bad Stock',
+        'return-stocks' => 'Retur Stock',
+        'stocks' => 'Saldo Stok',
+        'profile' => 'Profil',
+    ];
+
+    private const ACTION_LABELS = [
+        'index' => 'Lihat Daftar',
+        'show' => 'Lihat Detail',
+        'create' => 'Buka Form Tambah',
+        'store' => 'Create / Simpan',
+        'edit' => 'Buka Form Ubah',
+        'update' => 'Update / Ubah',
+        'destroy' => 'Delete / Hapus',
+        'bulk-status' => 'Update Status',
+        'approve' => 'Approve / Setujui',
+        'review' => 'Tinjau',
+        'print' => 'Cetak',
+        'download' => 'Unduh PDF',
+        'import' => 'Impor Data',
+        'export' => 'Ekspor Data',
+        'listing' => 'Lihat Data',
+        'profile' => 'Lihat Profil',
+        'dashboard' => 'Buka Dashboard',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $request->attributes->set('user_activity_documents', []);
@@ -48,6 +99,7 @@ class TrackUserActivity
         if (! $before instanceof User && ! $request->routeIs('user-activity.heartbeat')) {
             $recorder->touch($user, $request);
         }
+        $this->recordPageActivity($user, $request, $response, $recorder);
         $context = self::context($request);
         if (! $context) {
             return $response;
@@ -99,6 +151,55 @@ class TrackUserActivity
         $documents = $request->attributes->get('user_activity_documents', []);
         $documents[$record->getKey()] = self::document($record->getTable(), $record);
         $request->attributes->set('user_activity_documents', $documents);
+    }
+
+    private function recordPageActivity(User $user, Request $request, Response $response, UserActivityRecorder $recorder): void
+    {
+        if ($request->expectsJson() || $request->is('api/*', 'livewire/*')
+            || $request->routeIs('user-activity.heartbeat', 'logout', 'login', 'password.*', 'two-factor.*', 'verification.*', 'sanctum.*', 'letters.verify')) {
+            return;
+        }
+        $routeName = (string) $request->route()?->getName();
+        if ($routeName === '' || ! $recorder->available()) {
+            return;
+        }
+        // Only record final 2xx GET views or successful mutating actions.
+        if ($request->isMethod('GET') && $response->getStatusCode() >= 300) {
+            return;
+        }
+
+        [$menu, $action] = $this->describeActivity($request, $routeName);
+        if ($request->isMethod('GET') && $request->hasSession()) {
+            $sig = $routeName.'|'.($request->route('section') ?? '');
+            $last = $request->session()->get('user_activity_last_view');
+            if (is_array($last) && ($last['sig'] ?? null) === $sig && (time() - (int) ($last['at'] ?? 0)) < 10) {
+                return;
+            }
+            $request->session()->put('user_activity_last_view', ['sig' => $sig, 'at' => time()]);
+        }
+        $recorder->activity($user, $request, $action, $menu, $routeName);
+    }
+
+    private function describeActivity(Request $request, string $routeName): array
+    {
+        if (isset(self::MENU_LABELS[$routeName])) {
+            return [self::MENU_LABELS[$routeName], self::ACTION_LABELS[$routeName] ?? 'Lihat'];
+        }
+        $separator = strrpos($routeName, '.');
+        $prefix = $separator !== false ? substr($routeName, 0, $separator) : $routeName;
+        $operation = $separator !== false ? substr($routeName, $separator + 1) : '';
+        $menu = self::MENU_LABELS[$prefix] ?? ucwords(str_replace(['.', '-', '_'], ' ', $prefix));
+        if ($routeName === 'mobile.listing' && is_string($request->route('section'))) {
+            $menu .= ' ('.ucwords(str_replace(['-', '_'], ' ', $request->route('section'))).')';
+        }
+        $action = self::ACTION_LABELS[$operation] ?? match ($request->method()) {
+            'POST' => 'Create / Simpan',
+            'PUT', 'PATCH' => 'Update / Ubah',
+            'DELETE' => 'Delete / Hapus',
+            default => 'Lihat',
+        };
+
+        return [$menu, $action];
     }
 
     private static function context(Request $request): ?array
