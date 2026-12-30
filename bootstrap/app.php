@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'twofactor.enforced' => \App\Http\Middleware\EnsureTwoFactorEnabled::class,
             'role.access' => \App\Http\Middleware\EnsureRoleAccess::class,
             'branch.context' => \App\Http\Middleware\UseBranchContext::class,
+            'mobile.location' => \App\Http\Middleware\EnsureMobileLocationShared::class,
         ]);
 
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\UseBranchContext::class);

@@ -4,6 +4,7 @@
     $salesman = $fieldUser->hasAppRole('salesman');
     $primary = $salesman ? 'orders' : 'cars';
     $section = request()->route('section');
+    $locationShared = app(\App\Support\UserActivityRecorder::class)->hasActiveLocation($fieldUser, request());
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -56,6 +57,10 @@
         .mobile-order-caption { font-size: .75rem; color: #4c6365; }
         .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; }
         .mobile-notice-error { color: #912c30; background: #fbe8e8; }
+        .mobile-location-alert { margin-bottom: .85rem; padding: .75rem .9rem; border-radius: .65rem; border: 1px solid #f0c36d; background: #fff8e6; color: #7a4f01; font-size: .875rem; }
+        .mobile-location-alert[hidden] { display: none; }
+        [data-theme=dark] .mobile-location-alert { background: #3b2f10; border-color: #7a5c14; color: #fde68a; }
+        .mobile-disabled, [data-location-guard][aria-disabled="true"], [data-location-guard]:disabled { opacity: .5; pointer-events: none; cursor: not-allowed; }
         .mobile-bottom { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dce7e8; padding-bottom: env(safe-area-inset-bottom); }
         .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; }
         .mobile-bottom a { min-height: 3.3rem; display: grid; place-items: center; padding: .3rem; font-size: .78rem; text-align: center; font-weight: 650; border-top: 3px solid transparent; }
@@ -77,10 +82,10 @@
     @stack('styles')
     @include('layouts.appearance')
 </head>
-<body class="mobile-app">
+<body class="mobile-app" data-location-required-app data-location-shared="{{ $locationShared ? 'true' : 'false' }}">
     <header class="mobile-top">
         <div class="mobile-wrap">
-            <a class="mobile-brand" href="{{ route('mobile.dashboard') }}">DistoQA</a>
+            <a class="mobile-brand{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.dashboard') }}" @if ($locationShared) href="{{ route('mobile.dashboard') }}" @else aria-disabled="true" tabindex="-1" @endif>DistoQA</a>
             <div class="mobile-account">
                 <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
                 <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
@@ -103,16 +108,60 @@
             </ul>
         @endif
         @include('user-logs._telemetry')
+        <p class="mobile-location-alert" data-location-banner role="alert" @if ($locationShared) hidden @endif>
+            Menu dan input data dinonaktifkan sampai lokasi perangkat dibagikan. Klik <strong>Bagikan lokasi</strong> di atas dan izinkan akses lokasi pada browser Anda.
+        </p>
         {{ $slot }}
     </main>
     <nav class="mobile-bottom" aria-label="Navigasi utama">
         <div class="mobile-wrap">
-            <a href="{{ route('mobile.dashboard') }}" @if (request()->routeIs('mobile.dashboard')) aria-current="page" @endif>Dashboard</a>
-            <a href="{{ route('mobile.listing', $primary) }}" @if ($section === $primary || request()->routeIs('mobile.sales-orders.*')) aria-current="page" @endif>{{ $salesman ? 'Sales Order' : 'Mobil' }}</a>
-            <a href="{{ route('mobile.listing', 'loads') }}" @if ($section === 'loads') aria-current="page" @endif>Load Barang</a>
+            <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.dashboard') }}" @if ($locationShared) href="{{ route('mobile.dashboard') }}" @else aria-disabled="true" tabindex="-1" @endif @if (request()->routeIs('mobile.dashboard')) aria-current="page" @endif>Dashboard</a>
+            <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.listing', $primary) }}" @if ($locationShared) href="{{ route('mobile.listing', $primary) }}" @else aria-disabled="true" tabindex="-1" @endif @if ($section === $primary || request()->routeIs('mobile.sales-orders.*')) aria-current="page" @endif>{{ $salesman ? 'Sales Order' : 'Mobil' }}</a>
+            <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.listing', 'loads') }}" @if ($locationShared) href="{{ route('mobile.listing', 'loads') }}" @else aria-disabled="true" tabindex="-1" @endif @if ($section === 'loads') aria-current="page" @endif>Load Barang</a>
             <a href="{{ route('mobile.profile') }}" @if (request()->routeIs('mobile.profile')) aria-current="page" @endif>Profil</a>
         </div>
     </nav>
+    <script>
+        (() => {
+            const setLocationAccess = (enabled) => {
+                document.body.dataset.locationShared = enabled ? 'true' : 'false';
+                const banner = document.querySelector('[data-location-banner]');
+                if (banner) banner.hidden = enabled;
+                document.querySelectorAll('[data-location-guard]').forEach((el) => {
+                    el.classList.toggle('mobile-disabled', !enabled);
+                    if (el.tagName === 'A') {
+                        if (enabled) {
+                            const target = el.getAttribute('data-href');
+                            if (target) el.setAttribute('href', target);
+                            el.removeAttribute('aria-disabled');
+                            el.removeAttribute('tabindex');
+                        } else {
+                            if (!el.hasAttribute('data-href') && el.hasAttribute('href')) {
+                                el.setAttribute('data-href', el.getAttribute('href'));
+                            }
+                            el.removeAttribute('href');
+                            el.setAttribute('aria-disabled', 'true');
+                            el.setAttribute('tabindex', '-1');
+                        }
+                    } else if ('disabled' in el) {
+                        el.disabled = !enabled;
+                        if (enabled) el.removeAttribute('aria-disabled');
+                        else el.setAttribute('aria-disabled', 'true');
+                    }
+                });
+            };
+            window.addEventListener('distoqa:location-sharing', (event) => {
+                setLocationAccess(Boolean(event.detail?.enabled));
+            });
+            document.addEventListener('click', (event) => {
+                const guarded = event.target.closest?.('[data-location-guard]');
+                if (guarded && (guarded.getAttribute('aria-disabled') === 'true' || guarded.disabled)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            }, true);
+        })();
+    </script>
     @stack('scripts')
 </body>
 </html>

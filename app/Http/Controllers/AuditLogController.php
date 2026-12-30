@@ -66,6 +66,7 @@ class AuditLogController extends Controller
             'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
             'battery' => ['nullable', 'integer', 'between:0,100'],
+            'location_sharing' => ['nullable', 'boolean'],
             'user_id' => ['prohibited'], 'session_key' => ['prohibited'], 'runtime_seconds' => ['prohibited'],
             'action' => ['prohibited'], 'login_at' => ['prohibited'], 'logout_at' => ['prohibited'],
         ]);

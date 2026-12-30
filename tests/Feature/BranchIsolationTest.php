@@ -482,7 +482,10 @@ class BranchIsolationTest extends TestCase
             $this->assertDatabaseHas('delivery_head', ['id' => $delivery, 'status' => 'post']);
         }
         $this->assertEquals(5, \App\Support\StockMutationSync::loadedQuantitiesBySalesOrder($orders[1])[$item]);
-        $this->actingAs($salesman)->get(route('mobile.listing', 'loads'))->assertOk()->assertSeeText('Toko 5')->assertDontSeeText('Toko 2');
+        $this->actingAs($salesman)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'loads'))->assertOk()->assertSeeText('Toko 5')->assertDontSeeText('Toko 2');
         $finance = $this->account('Finance', $this->palembang);
         $invoice = ['customer_id' => $customers[0], 'load_barang_head_id' => $load->id, 'payment_status' => 'draft',
             'details' => [['barang_id' => $item, 'qty' => 5, 'dpp' => 500]]];
@@ -518,6 +521,11 @@ class BranchIsolationTest extends TestCase
         $this->get(route('mobile.dashboard'))->assertOk()->assertSeeText('Dashboard Salesman');
         $this->get(route('mobile.listing', 'cars'))->assertForbidden();
         $this->get(route('sales-orders.create'))->assertForbidden();
+        $this->get(route('mobile.listing', 'orders'))->assertRedirect(route('mobile.dashboard'));
+        $this->post(route('mobile.customers.store'))->assertForbidden();
+        $this->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
         $this->get(route('mobile.customers.create'))->assertOk()->assertSee(route('mobile.customers.store'));
         $this->post(route('mobile.customers.store'), [
             'kode' => 'MOB-CUS', 'nama' => 'Customer Mobile', 'group_customer_id' => $group,
@@ -537,9 +545,14 @@ class BranchIsolationTest extends TestCase
             'details' => [['barang_id' => $item, 'unit_level' => 2, 'quantity' => 2, 'dpp' => 1, 'disc' => 5, 'ppn' => 0]],
         ];
         $unlinked = $this->account('Salesman', $this->palembang);
-        $this->actingAs($unlinked)->post(route('mobile.sales-orders.store'), $payload)->assertSessionHasErrors('salesman_id');
+        $this->actingAs($unlinked)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->post(route('mobile.sales-orders.store'), $payload)->assertSessionHasErrors('salesman_id');
         $this->assertDatabaseMissing('sales_order_head', ['created_by' => $unlinked->id]);
-        $this->actingAs($salesman);
+        $this->actingAs($salesman)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
         $this->post(route('mobile.sales-orders.store'), array_replace($payload, [
             'details' => [array_replace($payload['details'][0], ['unit_level' => 3])],
         ]))->assertSessionHasErrors('details.0.unit_level');
@@ -570,14 +583,20 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('sales_order_head', ['id' => $order->id, 'status' => 'draft']);
         $this->assertDatabaseHas('sales_order_detail', ['sales_order_head_id' => $order->id, 'qty' => 18, 'dpp' => 135000, 'disc' => 10, 'ppn' => 0, 'total' => 121500]);
 
-        $this->actingAs($otherSalesman)->get(route('mobile.listing', 'orders'))->assertOk()->assertDontSeeText($order->doc_no);
+        $this->actingAs($otherSalesman)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'orders'))->assertOk()->assertDontSeeText($order->doc_no);
         $this->get(route('mobile.sales-orders.edit', $order->id))->assertNotFound();
         $this->put(route('mobile.sales-orders.update', $order->id), $payload)->assertNotFound();
         $this->delete(route('mobile.sales-orders.destroy', $order->id))->assertNotFound();
 
         $status = DB::table('sales_order_head')->where('id', $order->id);
         $status->update(['status' => 'approved']);
-        $this->actingAs($salesman)->delete(route('mobile.sales-orders.destroy', $order->id))->assertForbidden();
+        $this->actingAs($salesman)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->delete(route('mobile.sales-orders.destroy', $order->id))->assertForbidden();
         $status->update(['status' => 'draft']);
         $this->delete(route('mobile.sales-orders.destroy', $order->id))->assertRedirect(route('mobile.listing', 'orders'));
         $this->assertSoftDeleted('sales_order_head', ['id' => $order->id]);
@@ -618,6 +637,10 @@ class BranchIsolationTest extends TestCase
 
         $this->actingAs($driver)->get(route('dashboard'))->assertRedirect(route('mobile.dashboard'));
         $this->get(route('mobile.dashboard'))->assertOk()->assertSeeText('Dashboard Driver');
+        $this->get(route('mobile.listing', 'cars'))->assertRedirect(route('mobile.dashboard'));
+        $this->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
         $this->get(route('mobile.listing', 'cars'))->assertOk()->assertSee('BG 1234 MO')->assertDontSee('BG 5555 XX');
         $this->get(route('mobile.listing', 'loads'))->assertOk()->assertSeeText([$load->doc_no, 'Barang Pengiriman', 'Gudang Loading Mobile']);
         $this->get(route('mobile.profile'))->assertOk()->assertSeeText($driver->name);
@@ -634,10 +657,19 @@ class BranchIsolationTest extends TestCase
 
         $this->actingAs($ops)->put(route('cars.update', $car), $vehicle + ['driver_user_id' => $replacement->id])
             ->assertSessionHasNoErrors()->assertRedirect(route('cars.index'));
-        $this->actingAs($replacement)->get(route('mobile.listing', 'cars'))->assertOk()->assertSee('BG 1234 MO');
+        $this->actingAs($replacement)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'cars'))->assertOk()->assertSee('BG 1234 MO');
         $this->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
-        $this->actingAs($driver)->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
-        $this->actingAs($otherBranch)->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
+        $this->actingAs($driver)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
+        $this->actingAs($otherBranch)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -6.2087634, 'longitude' => 106.8455990, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
 
         $this->actingAs($ops)->get(route('warehouse-loads.edit', $load->id))->assertOk()
             ->assertSeeText('Salesman Muatan')->assertSee('2026-11-23')->assertSee('data-driver="'.e($driver->name).'"', false);
@@ -647,8 +679,14 @@ class BranchIsolationTest extends TestCase
             'doc_no' => $load->doc_no, 'status' => 'draft', 'details' => [['barang_id' => $item, 'qty' => 3]],
         ])->assertSessionHasNoErrors()->assertRedirect(route('warehouse-loads.index'));
         $this->assertDatabaseHas('load_barang_head', ['id' => $load->id, 'tanggal_keberangkatan' => '2026-11-24', 'mobil_id' => $secondCar, 'driver_user_id' => $replacement->id]);
-        $this->actingAs($replacement)->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
-        $this->actingAs($driver)->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
+        $this->actingAs($replacement)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'loads'))->assertOk()->assertSee($load->doc_no);
+        $this->actingAs($driver)->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343, 'longitude' => 104.7565543, 'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'loads'))->assertOk()->assertDontSee($load->doc_no);
     }
 
     public function test_invoice_and_final_note_keep_two_so_prices_for_one_sku_and_customer(): void

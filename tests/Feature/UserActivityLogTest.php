@@ -314,6 +314,69 @@ class UserActivityLogTest extends TestCase
         $this->assertSame(1, AuditLog::where('kind', 'logout')->count());
     }
 
+    public function test_mobile_salesman_and_driver_must_share_location_before_accessing_menus_or_inputs(): void
+    {
+        $salesman = $this->account('Salesman', $this->palembang);
+        $driver = $this->account('Driver', $this->palembang);
+
+        $this->actingAs($salesman)->withSession(['otp_verified' => true]);
+        $dashboard = $this->get(route('mobile.dashboard'));
+        $dashboard->assertOk()
+            ->assertSee('data-location-shared="false"', false)
+            ->assertSee('aria-disabled="true"', false)
+            ->assertSee('Menu dan input data dinonaktifkan sampai lokasi perangkat dibagikan', false)
+            ->assertSee(route('mobile.profile'), false)
+            ->assertSee('data-share-location', false);
+        $this->get(route('mobile.profile'))->assertOk();
+        $this->get(route('mobile.listing', 'orders'))->assertRedirect(route('mobile.dashboard'))->assertSessionHas('error');
+        $this->get(route('mobile.sales-orders.create'))->assertRedirect(route('mobile.dashboard'))->assertSessionHas('error');
+        $this->get(route('mobile.customers.create'))->assertRedirect(route('mobile.dashboard'))->assertSessionHas('error');
+        $this->post(route('mobile.sales-orders.store'))->assertForbidden();
+        $this->post(route('mobile.customers.store'))->assertForbidden();
+        $this->get(route('mobile.listing', 'cars'))->assertForbidden();
+
+        // Sending location_sharing=true without coordinates must not unlock access.
+        $this->postJson(route('user-activity.heartbeat'), ['location_sharing' => true])->assertNoContent();
+        $this->get(route('mobile.listing', 'orders'))->assertRedirect(route('mobile.dashboard'));
+
+        // Sharing valid coordinates unlocks mobile menus and inputs.
+        $this->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9909343,
+            'longitude' => 104.7565543,
+            'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.dashboard'))->assertOk()->assertSee('data-location-shared="true"', false);
+        $this->get(route('mobile.listing', 'orders'))->assertOk();
+        $this->get(route('mobile.customers.create'))->assertOk();
+
+        // Battery-only heartbeat keeps location active and preserves coordinates.
+        $this->postJson(route('user-activity.heartbeat'), ['battery' => 78])->assertNoContent();
+        $this->get(route('mobile.listing', 'orders'))->assertOk();
+
+        // Stopping location sharing disables access again while preserving historical coordinates.
+        $this->postJson(route('user-activity.heartbeat'), ['location_sharing' => false])->assertNoContent();
+        $this->get(route('mobile.listing', 'orders'))->assertRedirect(route('mobile.dashboard'));
+        $this->post(route('mobile.sales-orders.store'))->assertForbidden();
+        $session = UserActivitySession::where('user_id', $salesman->id)->latest('id')->firstOrFail();
+        $this->assertNotNull($session->latitude);
+        $this->assertNotNull($session->longitude);
+        $this->assertNotNull($session->location_reported_at);
+
+        // Switching to driver requires driver's own active location.
+        $this->actingAs($driver)->withSession(['otp_verified' => true]);
+        $this->get(route('mobile.listing', 'cars'))->assertRedirect(route('mobile.dashboard'));
+        $this->get(route('mobile.listing', 'loads'))->assertRedirect(route('mobile.dashboard'));
+        $this->get(route('mobile.listing', 'orders'))->assertForbidden();
+
+        $this->postJson(route('user-activity.heartbeat'), [
+            'latitude' => -2.9911111,
+            'longitude' => 104.7577777,
+            'location_sharing' => true,
+        ])->assertNoContent();
+        $this->get(route('mobile.listing', 'cars'))->assertOk();
+        $this->get(route('mobile.listing', 'loads'))->assertOk();
+    }
+
     private function account(string $role, ?int $branch = null): User
     {
         $user = User::factory()->create(['username' => 'log_'.Str::lower(Str::random(10)), 'role_id' => Role::where('name', $role)->value('id'), 'two_factor_secret' => encrypt('log-test-only'), 'two_factor_confirmed_at' => now()]);

@@ -15,6 +15,8 @@ class UserActivityRecorder
 {
     private const SESSION_ATTRIBUTE = 'user_activity_key';
 
+    private const LOCATION_SHARING_ATTRIBUTE = 'mobile_location_shared';
+
     private ?bool $available = null;
 
     public function available(): bool
@@ -24,6 +26,7 @@ class UserActivityRecorder
 
     public function login(User $user, Request $request): void
     {
+        $this->setLocationSharing($request, false);
         $this->safely(function () use ($user, $request) {
             DB::transaction(function () use ($user, $request) {
                 $old = $this->currentSession($user, $request);
@@ -38,6 +41,7 @@ class UserActivityRecorder
 
     public function logout(User $user, Request $request): void
     {
+        $this->setLocationSharing($request, false);
         $this->safely(function () use ($user, $request) {
             DB::transaction(function () use ($user, $request) {
                 $session = $this->currentSession($user, $request);
@@ -55,17 +59,27 @@ class UserActivityRecorder
 
     public function touch(User $user, Request $request, array $device = []): void
     {
-        $this->safely(function () use ($user, $request, $device) {
-            DB::transaction(function () use ($user, $request, $device) {
+        $hasLocation = isset($device['latitude'], $device['longitude']);
+        $stoppedSharing = array_key_exists('location_sharing', $device) && $device['location_sharing'] === false;
+
+        if ($stoppedSharing && ! $hasLocation) {
+            $this->setLocationSharing($request, false);
+        }
+
+        $activeSession = true;
+        $this->safely(function () use ($user, $request, $device, $hasLocation, &$activeSession) {
+            DB::transaction(function () use ($user, $request, $device, $hasLocation, &$activeSession) {
                 $session = $this->currentSession($user, $request);
                 if ($session?->ended_at) {
+                    $activeSession = false;
+
                     return; // A request already in flight must not reopen a logged-out session.
                 }
                 if (! $session || $session->expires_at->isPast()) {
                     $session = $this->startSession($user, $request, false);
                 }
                 $data = ['last_seen_at' => now(), 'expires_at' => now()->addMinutes(max(1, (int) config('session.lifetime', 120)))];
-                if (isset($device['latitude'], $device['longitude'])) {
+                if ($hasLocation) {
                     $data += ['latitude' => $device['latitude'], 'longitude' => $device['longitude'], 'location_reported_at' => now()];
                 }
                 if (isset($device['battery'])) {
@@ -74,6 +88,49 @@ class UserActivityRecorder
                 $session->update($data);
             }, 3);
         });
+
+        if ($hasLocation && $activeSession) {
+            $this->setLocationSharing($request, true, $user);
+        }
+    }
+
+    public function setLocationSharing(Request $request, bool $enabled, ?User $user = null): void
+    {
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        if ($enabled && $user) {
+            $request->session()->put(self::LOCATION_SHARING_ATTRIBUTE, (int) $user->id);
+        } else {
+            $request->session()->forget(self::LOCATION_SHARING_ATTRIBUTE);
+        }
+    }
+
+    public function hasActiveLocation(User $user, Request $request): bool
+    {
+        if (! $request->hasSession() || $request->session()->get(self::LOCATION_SHARING_ATTRIBUTE) !== (int) $user->id) {
+            return false;
+        }
+
+        if (! $this->available()) {
+            return true;
+        }
+
+        $key = $request->session()->get(self::SESSION_ATTRIBUTE);
+        if (! is_string($key)) {
+            return false;
+        }
+
+        return UserActivitySession::where('session_key', $key)
+            ->where('user_id', $user->id)
+            ->where('cabang_id', $user->cabang_id)
+            ->whereNull('ended_at')
+            ->where('expires_at', '>=', now())
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->whereNotNull('location_reported_at')
+            ->exists();
     }
 
     public function transaction(User $user, Request $request, string $action, array $documents): void

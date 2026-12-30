@@ -78,11 +78,14 @@ Route::middleware([
         Route::prefix('mobile')->name('mobile.')->middleware('can:use-mobile-workspace')->group(function () {
             Route::get('/', [MobileWorkspaceController::class, 'dashboard'])->name('dashboard');
             Route::get('profil', [MobileWorkspaceController::class, 'profile'])->name('profile');
-            Route::get('data/{section}', [MobileWorkspaceController::class, 'listing'])
-                ->whereIn('section', ['orders', 'customers', 'items', 'loads', 'cars', 'good-stock', 'bad-stock', 'return-stock'])
-                ->name('listing');
 
-            Route::middleware('role.access:salesman')->group(function () {
+            Route::middleware('mobile.location')->group(function () {
+                Route::get('data/{section}', [MobileWorkspaceController::class, 'listing'])
+                    ->whereIn('section', ['orders', 'customers', 'items', 'loads', 'cars', 'good-stock', 'bad-stock', 'return-stock'])
+                    ->name('listing');
+            });
+
+            Route::middleware(['role.access:salesman', 'mobile.location'])->group(function () {
                 Route::resource('sales-order', SalesOrderController::class)->only('create', 'store', 'edit', 'update', 'destroy')
                     ->parameters(['sales-order' => 'salesOrder'])->names('sales-orders');
                 Route::resource('customer', CustomerController::class)->only('create', 'store')->names('customers');

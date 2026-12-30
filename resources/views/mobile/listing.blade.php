@@ -1,10 +1,13 @@
+@php
+    $locationShared = app(\App\Support\UserActivityRecorder::class)->hasActiveLocation(auth()->user(), request());
+@endphp
 <x-app-layout :title="$title">
     <div class="mobile-head">
         <h1 class="mobile-title">{{ $title }}</h1>
         @if ($section === 'orders')
-            <a class="mobile-button mobile-primary" href="{{ route('mobile.sales-orders.create') }}">Tambah Order</a>
+            <a class="mobile-button mobile-primary{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.sales-orders.create') }}" @if ($locationShared) href="{{ route('mobile.sales-orders.create') }}" @else aria-disabled="true" tabindex="-1" @endif>Tambah Order</a>
         @elseif ($section === 'customers' && $isSalesman)
-            <a class="mobile-button mobile-primary" href="{{ route('mobile.customers.create') }}">Tambah Customer</a>
+            <a class="mobile-button mobile-primary{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.customers.create') }}" @if ($locationShared) href="{{ route('mobile.customers.create') }}" @else aria-disabled="true" tabindex="-1" @endif>Tambah Customer</a>
         @endif
     </div>
 
@@ -33,11 +36,11 @@
                         <p class="mobile-muted">{{ $record->customer?->nama }} · {{ $record->details_count }} baris barang</p>
                         @unless (\App\Support\TransactionEditLock::isLocked($record->status))
                             <div class="mobile-actions">
-                                <a class="mobile-button" href="{{ route('mobile.sales-orders.edit', $record) }}">Edit</a>
+                                <a class="mobile-button{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.sales-orders.edit', $record) }}" @if ($locationShared) href="{{ route('mobile.sales-orders.edit', $record) }}" @else aria-disabled="true" tabindex="-1" @endif>Edit</a>
                                 <form method="POST" action="{{ route('mobile.sales-orders.destroy', $record) }}">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="mobile-button mobile-danger">Hapus</button>
+                                    <button type="submit" class="mobile-button mobile-danger{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard @if (!$locationShared) disabled aria-disabled="true" @endif>Hapus</button>
                                 </form>
                             </div>
                         @endunless
