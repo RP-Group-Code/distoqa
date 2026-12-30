@@ -28,6 +28,7 @@
                                 const params = new URLSearchParams({ jenis: this.jenis, pegawai_id: this.employee });
                                 if (this.jenis === 'vertikal' && this.direction) params.set('arah', this.direction);
                                 if (this.grade) params.set('grade_tujuan', this.grade);
+                                if (this.targetBranch) params.set('cabang_tujuan_id', this.targetBranch);
                                 const response = await fetch(this.optionUrl + '?' + params, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
                                 if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Sesi perlu diverifikasi ulang. Muat ulang halaman.');
                                 if (response.status >= 500) throw new Error('Pilihan mutasi belum dapat dimuat. Coba kembali.');
@@ -51,7 +52,7 @@
                 >
                     @csrf
                     <input type="hidden" name="snapshot" :value="snapshot">
-                    <p class="mb-5 rounded-md bg-indigo-50 p-3 text-sm text-indigo-800">Mutasi langsung berlaku setelah disimpan. Gaji dan tunjangan pegawai tetap.</p>
+                    <p class="mb-5 rounded-md bg-indigo-50 p-3 text-sm text-indigo-800">Mutasi langsung berlaku setelah disimpan. Akun login yang terhubung ikut pindah cabang; gaji dan tunjangan tetap.</p>
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <x-label for="jenis" value="1. Jenis Mutasi *" />
@@ -89,6 +90,15 @@
                             </select>
                         </div>
                         <div>
+                            <x-label for="cabang_tujuan_id" value="Cabang Tujuan *" />
+                            <select id="cabang_tujuan_id" name="cabang_tujuan_id" x-model="targetBranch" @change="grade = ''; targetPosition = ''; refresh()" :disabled="!source || loading" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100">
+                                <option value="">Pilih cabang tujuan lain</option>
+                                @foreach ($branches as $branch)
+                                    <option value="{{ $branch->id }}" :disabled="source?.cabang_id === @js((string) $branch->id)">{{ $branch->kode }} — {{ $branch->nama }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
                             <x-label for="grade_tujuan" value="Grade Tujuan *" />
                             <select id="grade_tujuan" name="grade_tujuan" x-model="grade" :disabled="!source || loading || !grades.length" @change="targetPosition = ''; refresh()" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100">
                                 <option value="">Pilih grade yang tersedia</option><template x-for="value in grades" :key="value"><option :value="value" :selected="grade === value" x-text="'Grade ' + value"></option></template>
@@ -99,16 +109,7 @@
                             <select id="jabatan_tujuan_id" name="jabatan_tujuan_id" x-model="targetPosition" :disabled="!source || loading || !positions.length" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100">
                                 <option value="">Pilih jabatan sesuai grade</option><template x-for="position in positions" :key="position.id"><option :value="position.id" :selected="targetPosition === position.id" x-text="position.nama"></option></template>
                             </select>
-                            <p x-cloak x-show="source && jenis === 'vertikal' && direction && !grades.length && !loading" class="mt-1 text-xs text-amber-700">Tidak ada jabatan dan grade yang memenuhi arah mutasi ini.</p>
-                        </div>
-                        <div>
-                            <x-label for="cabang_tujuan_id" value="Cabang Tujuan *" />
-                            <select id="cabang_tujuan_id" name="cabang_tujuan_id" x-model="targetBranch" :disabled="!source || loading" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100">
-                                <option value="">Pilih cabang tujuan lain</option>
-                                @foreach ($branches as $branch)
-                                    <option value="{{ $branch->id }}" :disabled="source?.cabang_id === @js((string) $branch->id)">{{ $branch->kode }} — {{ $branch->nama }}</option>
-                                @endforeach
-                            </select>
+                            <p x-cloak x-show="source && targetBranch && jenis === 'vertikal' && direction && !grades.length && !loading" class="mt-1 text-xs text-amber-700">Tidak ada jabatan dan grade yang memenuhi arah mutasi ini.</p>
                         </div>
                         <div class="sm:col-span-2"><x-label for="alasan" value="Alasan / Keterangan Mutasi *" /><textarea id="alasan" name="alasan" rows="4" maxlength="2000" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">{{ is_string(old('alasan')) ? old('alasan') : '' }}</textarea></div>
                     </div>

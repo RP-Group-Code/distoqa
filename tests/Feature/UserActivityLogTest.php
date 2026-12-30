@@ -84,6 +84,82 @@ class UserActivityLogTest extends TestCase
         $this->withoutVite();
     }
 
+    public function test_profile_changes_require_branch_admin_review_and_preserve_current_data(): void
+    {
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        $user = $this->account('Salesman');
+        $position = DB::table('jabatan')->insertGetId(['kode' => 'PROFILE', 'nama' => 'Sales', 'status' => 'active']);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => 'PROFILE-1', 'nama' => 'Nama Lama', 'user_id' => $user->id, 'jabatan_id' => $position, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Baru'])->assertSessionHasNoErrors();
+        $change = DB::table('employee_profile_changes')->first();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Lama']);
+        $this->assertSame('pending', $change->status);
+        $this->get(route('mobile.profile'))->assertOk()->assertSee('Pending:')->assertSee('Nama Baru');
+        $this->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Lain'])->assertSessionHasErrors('value');
+        $this->post(route('profile-changes.store'), ['field' => 'salary', 'value' => '999'])->assertSessionHasErrors('field');
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertForbidden();
+        $this->actingAs($this->account('Admin', $this->jakarta))->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertNotFound();
+        $this->actingAs($this->account('Admin'))->get(route('human-capital.profile-changes.index'))->assertOk()->assertSee('Nama Lama')->assertSee('Nama Baru');
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Baru']);
+        $this->assertDatabaseHas('employee_profile_changes', ['id' => $change->id, 'status' => 'approved']);
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertStatus(409);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Nama Ketiga'])->assertSessionHasNoErrors();
+        $next = DB::table('employee_profile_changes')->latest('id')->first();
+        DB::table('pegawai')->where('id', $employee)->update(['nama' => 'Nama Oleh HC']);
+        $this->actingAs($this->account('Admin'))->post(route('human-capital.profile-changes.review', $next->id), ['decision' => 'approved'])->assertSessionHasErrors('decision');
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Oleh HC']);
+        $this->actingAs($this->account('Admin'))->post(route('human-capital.profile-changes.review', $next->id), ['decision' => 'rejected'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Nama Oleh HC']);
+        $this->assertDatabaseHas('employee_profile_changes', ['id' => $next->id, 'status' => 'rejected']);
+    }
+
+    public function test_profile_approval_list_groups_searches_and_filters_within_authorized_branch(): void
+    {
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        $user = $this->account('Salesman');
+        $otherUser = $this->account('Salesman', $this->jakarta);
+        $source = DB::table('jabatan')->insertGetId(['kode' => 'MSS-TEST', 'nama' => 'Sales', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => 'MSS-001', 'nama' => 'MSS Andi', 'user_id' => $user->id, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $other = DB::table('pegawai')->insertGetId(['nip' => 'MSS-002', 'nama' => 'MSS Cabang Lain', 'user_id' => $otherUser->id, 'jabatan_id' => $source, 'cabang_id' => $this->jakarta, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        foreach ([[$employee, $user->id, $this->palembang, 'pending'], [$employee, $user->id, $this->palembang, 'approved'], [$other, $otherUser->id, $this->jakarta, 'pending']] as [$employeeId, $userId, $branchId, $status]) {
+            DB::table('employee_profile_changes')->insert(['employee_id' => $employeeId, 'user_id' => $userId, 'cabang_id' => $branchId, 'field' => 'alamat', 'old_value' => 'Lama', 'new_value' => 'Baru', 'status' => $status, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $this->actingAs($this->account('Admin'));
+        $response = $this->get(route('human-capital.profile-changes.index', ['q' => 'MSS-001']))->assertOk()->assertSee('MSS Andi')->assertDontSee('MSS Cabang Lain');
+        $this->assertSame(1, $response->viewData('employees')->total());
+        $this->assertCount(2, $response->viewData('changesByEmployee')->get($employee));
+        $this->assertEquals(1, $response->viewData('employees')->first()->pending_count);
+        $response = $this->get(route('human-capital.profile-changes.index', ['q' => 'Andi', 'status' => 'approved']))->assertOk();
+        $this->assertSame(1, $response->viewData('employees')->total());
+        $this->assertCount(1, $response->viewData('changesByEmployee')->get($employee));
+        $this->assertSame('approved', $response->viewData('changesByEmployee')->get($employee)->first()->status);
+        $this->get(route('human-capital.profile-changes.index', ['q' => 'MSS-002']))->assertOk()->assertDontSee('MSS Cabang Lain');
+        $this->get(route('human-capital.profile-changes.index', ['status' => 'invalid']))->assertSessionHasErrors('status');
+        $this->get(route('human-capital.profile-changes.index', ['q' => ['invalid']]))->assertSessionHasErrors('q');
+        for ($i = 0; $i < 16; $i++) {
+            $id = DB::table('pegawai')->insertGetId(['nip' => 'MSS-PAGE-'.$i, 'nama' => 'Halaman '.$i, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+            DB::table('employee_profile_changes')->insert(['employee_id' => $id, 'user_id' => $user->id, 'cabang_id' => $this->palembang, 'field' => 'alamat', 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $page = $this->get(route('human-capital.profile-changes.index', ['page' => 2]))->assertOk()->viewData('employees');
+        $this->assertSame(17, $page->total());
+        $this->assertCount(2, $page->items());
+    }
+
+    public function test_finance_transactions_require_a_recent_location_report_for_the_current_user(): void
+    {
+        $this->actingAs($this->account('Finance'));
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'))->assertSessionHas('location_required');
+        $this->postJson(route('sales-orders.store'), [])->assertForbidden();
+        $this->postJson(route('user-activity.heartbeat'), ['latitude' => 0, 'longitude' => 0, 'location_sharing' => true])->assertNoContent();
+        $this->get(route('sales-orders.index'))->assertOk();
+        $this->travel(4)->minutes();
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'));
+        $this->postJson(route('user-activity.heartbeat'), ['latitude' => 0, 'longitude' => 0, 'location_sharing' => true])->assertNoContent();
+        $this->postJson(route('user-activity.heartbeat'), ['location_sharing' => false])->assertNoContent();
+        $this->get(route('sales-orders.index'))->assertRedirect(route('dashboard'));
+    }
+
     public function test_login_logout_events_and_runtime_are_recorded_without_reopening_a_closed_session(): void
     {
         $this->travelTo(now()->setTime(8, 0));
@@ -375,6 +451,67 @@ class UserActivityLogTest extends TestCase
         ])->assertNoContent();
         $this->get(route('mobile.listing', 'cars'))->assertOk();
         $this->get(route('mobile.listing', 'loads'))->assertOk();
+    }
+
+    public function test_palembang_hc_and_power_admin_can_manage_employees_across_branches(): void
+    {
+        (require database_path('migrations/2026_11_08_000004_create_mutasi_pegawai_table.php'))->up();
+        (require database_path('migrations/2026_12_29_000001_create_employee_profile_changes_table.php'))->up();
+        Role::firstOrCreate(['name' => 'HC', 'guard_name' => 'web']);
+        $user = $this->account('Salesman', $this->jakarta);
+        $job = DB::table('jabatan')->insertGetId(['kode' => 'HC-GLOBAL', 'nama' => 'Staf Jakarta', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->jakarta]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => '008998', 'nama' => 'Pegawai Jakarta', 'user_id' => $user->id, 'jabatan_id' => $job, 'cabang_id' => $this->jakarta, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($user)->post(route('profile-changes.store'), ['field' => 'nama', 'value' => 'Usulan Jakarta'])->assertSessionHasNoErrors();
+        $change = DB::table('employee_profile_changes')->first();
+        foreach (['HC', 'Power Admin'] as $role) {
+            $this->actingAs($this->account($role, $this->palembang))->withSession(['otp_verified' => true]);
+            $this->get(route('human-capital.employees.index'))->assertOk()->assertSee('Pegawai Jakarta');
+            $this->get(route('human-capital.employees.show', $employee))->assertOk();
+            $this->get(route('human-capital.profile-changes.index'))->assertOk()->assertSee('Usulan Jakarta');
+            $this->get(route('human-capital.transfers.create'))->assertOk()->assertSee('Pegawai Jakarta');
+        }
+        $this->post(route('human-capital.profile-changes.review', $change->id), ['decision' => 'approved'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'nama' => 'Usulan Jakarta']);
+        $this->actingAs($this->account('Admin', $this->palembang))->get(route('human-capital.employees.show', $employee))->assertNotFound();
+        $this->actingAs($this->account('HC', $this->jakarta))->get(route('human-capital.employees.show', $employee))->assertOk();
+        $this->get(route('human-capital.users.index'))->assertForbidden();
+        $this->get(route('purchase-orders.index'))->assertForbidden();
+        $targetJob = DB::table('jabatan')->insertGetId(['kode' => 'HC-DEST', 'nama' => 'Staf Palembang', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        DB::table('pegawai')->insert(['nip' => '008996', 'nama' => 'Pegawai Palembang Test', 'jabatan_id' => $targetJob, 'cabang_id' => $this->palembang, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($this->account('Power Admin', $this->jakarta))->get(route('human-capital.employees.index'))->assertOk()->assertDontSee('Pegawai Palembang Test');
+        $options = $this->actingAs($this->account('HC', $this->palembang))->getJson(route('human-capital.transfers.options', ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang]));
+        $options->assertOk()->assertJsonFragment(['id' => (string) $targetJob]);
+        $this->post(route('human-capital.transfers.store'), ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang, 'jabatan_tujuan_id' => $targetJob, 'grade_tujuan' => 8, 'snapshot' => $options->json('snapshot'), 'alasan' => 'Mutasi pusat'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'cabang_id' => $this->palembang, 'jabatan_id' => $targetJob]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'cabang_id' => $this->palembang]);
+    }
+
+    public function test_branch_admin_can_transfer_only_own_employee_and_linked_account(): void
+    {
+        (require database_path('migrations/2026_11_08_000004_create_mutasi_pegawai_table.php'))->up();
+        $admin = $this->account('Admin', $this->palembang);
+        $user = $this->account('Salesman', $this->palembang);
+        $source = DB::table('jabatan')->insertGetId(['kode' => 'MOVE-S', 'nama' => 'Staf Asal', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->palembang]);
+        $target = DB::table('jabatan')->insertGetId(['kode' => 'MOVE-D', 'nama' => 'Staf Tujuan', 'kategori' => 'staff_engineer', 'status' => 'active', 'cabang_id' => $this->jakarta]);
+        $employee = DB::table('pegawai')->insertGetId(['nip' => '008991', 'nama' => 'Pegawai Mutasi', 'user_id' => $user->id, 'jabatan_id' => $source, 'cabang_id' => $this->palembang, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $other = DB::table('pegawai')->insertGetId(['nip' => '008992', 'nama' => 'Pegawai Cabang Lain', 'jabatan_id' => $target, 'cabang_id' => $this->jakarta, 'grade' => '8', 'tanggal_masuk' => '2020-01-01', 'status' => 'active']);
+        $this->actingAs($admin)->get(route('human-capital.transfers.index'))->assertOk()->assertSee('Buat Mutasi');
+        $this->get(route('human-capital.transfers.create'))->assertOk()->assertSee('Pegawai Mutasi')->assertDontSee('Pegawai Cabang Lain');
+        $this->getJson(route('human-capital.transfers.options', ['pegawai_id' => $other, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->palembang]))->assertUnprocessable();
+        $options = $this->getJson(route('human-capital.transfers.options', ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->jakarta]));
+        $options->assertOk()->assertJsonFragment(['id' => (string) $target]);
+        $payload = ['pegawai_id' => $employee, 'jenis' => 'rotasi', 'cabang_tujuan_id' => $this->jakarta, 'jabatan_tujuan_id' => $target, 'grade_tujuan' => 8, 'snapshot' => $options->json('snapshot'), 'alasan' => 'Mutasi cabang'];
+        $this->post(route('human-capital.transfers.store'), array_replace($payload, ['pegawai_id' => $other]))->assertSessionHasErrors('pegawai_id');
+        $this->post(route('human-capital.transfers.store'), array_replace($payload, ['jabatan_tujuan_id' => $source]))->assertSessionHasErrors('jabatan_tujuan_id');
+        DB::table('users')->where('id', $user->id)->update(['cabang_id' => $this->jakarta]);
+        $this->post(route('human-capital.transfers.store'), $payload)->assertSessionHasErrors('pegawai_id');
+        $this->assertDatabaseMissing('mutasi_pegawai', ['pegawai_id' => $employee]);
+        DB::table('users')->where('id', $user->id)->update(['cabang_id' => $this->palembang]);
+        $this->post(route('human-capital.transfers.store'), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('pegawai', ['id' => $employee, 'cabang_id' => $this->jakarta, 'jabatan_id' => $target]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'cabang_id' => $this->jakarta]);
+        $this->assertDatabaseHas('mutasi_pegawai', ['pegawai_id' => $employee, 'cabang_asal_id' => $this->palembang, 'cabang_tujuan_id' => $this->jakarta]);
+        $this->actingAs($this->account('Finance'))->get(route('human-capital.transfers.create'))->assertForbidden();
     }
 
     private function account(string $role, ?int $branch = null): User

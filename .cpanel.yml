@@ -1,0 +1,12 @@
+---
+deployment:
+  tasks:
+    - /usr/bin/test -d /home/roee1644/distoqax
+    - /usr/bin/test -d /home/roee1644/public_html/porto.roelis.my.id
+    - /usr/bin/test -f /home/roee1644/distoqax/public/build/manifest.json
+    - >-
+      /bin/bash -c 'set -euo pipefail; git -C /home/roee1644/repodistoqa show HEAD:composer.lock | cmp -s - /home/roee1644/distoqax/composer.lock || { echo "composer.lock berbeda: perbarui dependensi sebelum deploy"; exit 1; }'
+    - >-
+      /bin/bash -c 'set -euo pipefail; git -C /home/roee1644/repodistoqa archive --format=tar HEAD app bootstrap config database resources routes public artisan composer.json composer.lock package.json package-lock.json postcss.config.js tailwind.config.js vite.config.js | tar -xf - -C /home/roee1644/distoqax'
+    - >-
+      /bin/bash -c 'set -euo pipefail; mkdir -p /home/roee1644/public_html/porto.roelis.my.id/build /home/roee1644/public_html/porto.roelis.my.id/images; cp -a /home/roee1644/distoqax/public/build/. /home/roee1644/public_html/porto.roelis.my.id/build/; cp -a /home/roee1644/distoqax/public/images/. /home/roee1644/public_html/porto.roelis.my.id/images/; cp -a /home/roee1644/distoqax/public/favicon.ico /home/roee1644/distoqax/public/robots.txt /home/roee1644/public_html/porto.roelis.my.id/'

@@ -1,12 +1,10 @@
-<x-app-layout title="Mutasi Pegawai">
+<x-app-layout title="Employment Lifecycle">
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div><h1 class="text-xl font-semibold text-gray-900">Mutasi Pegawai</h1><p class="mt-1 text-sm text-gray-500">Riwayat rotasi dan mutasi vertikal antar cabang. Gaji dan tunjangan tetap.</p></div>
-                    @if (\App\Support\BranchData::id() === null)
-                        <a href="{{ route('human-capital.transfers.create') }}" class="rounded-md bg-indigo-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-indigo-700">Buat Mutasi</a>
-                    @endif
+                    <div><h1 class="text-xl font-semibold text-gray-900">Employment Lifecycle</h1><p class="mt-1 text-sm text-gray-500">Riwayat rotasi dan mutasi vertikal antar cabang. Gaji dan tunjangan tetap.</p></div>
+                    <a href="{{ route('human-capital.transfers.create') }}" class="rounded-md bg-indigo-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-indigo-700">Buat Mutasi</a>
                 </div>
                 @include('human-capital._feedback')
                 <form method="GET" class="mb-4 flex flex-wrap gap-2">

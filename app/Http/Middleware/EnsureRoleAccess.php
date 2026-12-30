@@ -19,7 +19,8 @@ class EnsureRoleAccess
             abort(403);
         }
 
-        if ($user->isAdmin() || $user->hasAppRole($roles)) {
+        if ($user->isAdmin() || $user->hasAppRole($roles)
+            || ($user->hasAppRole('hc') && $request->routeIs('human-capital.employees.*', 'human-capital.profile-changes.*', 'human-capital.transfers.*', 'human-capital.letters.*'))) {
             return $next($request);
         }
 

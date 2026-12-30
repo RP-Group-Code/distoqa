@@ -55,14 +55,14 @@
         .mobile-order-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; margin-bottom: 1rem; padding-bottom: .75rem; border-bottom: 1px solid #dce7e8; }
         .mobile-order-summary h1 { font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; }
         .mobile-order-caption { font-size: .75rem; color: #4c6365; }
-        .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; }
+        .mobile-notice { margin-bottom: .85rem; padding: .75rem; border-radius: .65rem; background: #e0f1ed; color: #16443a; }
         .mobile-notice-error { color: #912c30; background: #fbe8e8; }
         .mobile-location-alert { margin-bottom: .85rem; padding: .75rem .9rem; border-radius: .65rem; border: 1px solid #f0c36d; background: #fff8e6; color: #7a4f01; font-size: .875rem; }
         .mobile-location-alert[hidden] { display: none; }
         [data-theme=dark] .mobile-location-alert { background: #3b2f10; border-color: #7a5c14; color: #fde68a; }
         .mobile-disabled, [data-location-guard][aria-disabled="true"], [data-location-guard]:disabled { opacity: .5; pointer-events: none; cursor: not-allowed; }
         .mobile-bottom { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dce7e8; padding-bottom: env(safe-area-inset-bottom); }
-        .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; }
+        .mobile-bottom .mobile-wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .2rem; }
         .mobile-bottom a { min-height: 3.3rem; display: grid; place-items: center; padding: .3rem; font-size: .78rem; text-align: center; font-weight: 650; border-top: 3px solid transparent; }
         .mobile-bottom [aria-current="page"] { border-top-color: #17675d; color: #125a52; background: #eff9f7; }
         .mobile-app :focus-visible { outline: 2px solid #17675d; outline-offset: 2px; }
@@ -86,9 +86,10 @@
     <header class="mobile-top">
         <div class="mobile-wrap">
             <a class="mobile-brand{{ $locationShared ? '' : ' mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.dashboard') }}" @if ($locationShared) href="{{ route('mobile.dashboard') }}" @else aria-disabled="true" tabindex="-1" @endif>DistoQA</a>
+            @include('user-logs._telemetry')
             <div class="mobile-account">
-                <span class="mobile-role">{{ $salesman ? 'Salesman' : 'Driver' }}</span>
-                <p><strong>{{ $fieldUser->name }}</strong> – User {{ $fieldUser->username }} – NIP {{ $fieldUser->employee?->nip ?? 'belum terdaftar' }}</p>
+                <span class="mobile-role">{{ $fieldUser->employee?->jobPosition?->nama ?? ($salesman ? 'Salesman' : 'Driver') }}</span>
+                <p><strong>{{ $fieldUser->name }}</strong></p>
             </div>
             <x-theme-switch />
         </div>
@@ -107,17 +108,15 @@
                 @endforeach
             </ul>
         @endif
-        @include('user-logs._telemetry')
         <p class="mobile-location-alert" data-location-banner role="alert" @if ($locationShared) hidden @endif>
-            Menu dan input data dinonaktifkan sampai lokasi perangkat dibagikan. Klik <strong>Bagikan lokasi</strong> di atas dan izinkan akses lokasi pada browser Anda.
+            Menu dan input data dinonaktifkan sampai lokasi perangkat dibagikan. Klik <strong>Lokasi</strong> di atas lalu pilih <strong>Bagikan lokasi</strong> dan izinkan akses lokasi pada browser Anda.
         </p>
         {{ $slot }}
     </main>
     <nav class="mobile-bottom" aria-label="Navigasi utama">
         <div class="mobile-wrap">
             <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.dashboard') }}" @if ($locationShared) href="{{ route('mobile.dashboard') }}" @else aria-disabled="true" tabindex="-1" @endif @if (request()->routeIs('mobile.dashboard')) aria-current="page" @endif>Dashboard</a>
-            <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.listing', $primary) }}" @if ($locationShared) href="{{ route('mobile.listing', $primary) }}" @else aria-disabled="true" tabindex="-1" @endif @if ($section === $primary || request()->routeIs('mobile.sales-orders.*')) aria-current="page" @endif>{{ $salesman ? 'Sales Order' : 'Mobil' }}</a>
-            <a class="{{ $locationShared ? '' : 'mobile-disabled' }}" data-location-guard data-href="{{ route('mobile.listing', 'loads') }}" @if ($locationShared) href="{{ route('mobile.listing', 'loads') }}" @else aria-disabled="true" tabindex="-1" @endif @if ($section === 'loads') aria-current="page" @endif>Load Barang</a>
+            <a href="{{ route('mobile.letters.index') }}" @if (request()->routeIs('mobile.letters.*')) aria-current="page" @endif>Administrasi</a>
             <a href="{{ route('mobile.profile') }}" @if (request()->routeIs('mobile.profile')) aria-current="page" @endif>Profil</a>
         </div>
     </nav>
