@@ -32,6 +32,8 @@ class Item extends Model
         'ppn',
         'sku',
         'barcode',
+        'track_expiry',
+        'shelf_life_days',
         'nama',
         'status',
         'kdUser',
@@ -40,6 +42,8 @@ class Item extends Model
     protected function casts(): array
     {
         return [
+            'track_expiry' => 'boolean',
+            'shelf_life_days' => 'integer',
             'isi1' => 'decimal:2',
             'isi2' => 'decimal:2',
             'isi3' => 'decimal:2',
@@ -52,6 +56,12 @@ class Item extends Model
     protected static function booted(): void
     {
         static::creating(function (self $item): void {
+            if (blank($item->barcode)) {
+                do {
+                    $item->barcode = 'BRG'.random_int(100000000000, 999999999999);
+                } while (self::query()->where('barcode', $item->barcode)->exists());
+            }
+
             if (! $item->kdUser && Auth::check()) {
                 $item->kdUser = Auth::id();
             }

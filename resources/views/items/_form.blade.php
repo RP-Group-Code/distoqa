@@ -18,6 +18,9 @@
     <div>
         <x-label for="barcode" value="Barcode" />
         <x-input id="barcode" name="barcode" type="text" class="mt-1 block w-full" :value="old('barcode', $item->barcode ?? '')" />
+        @unless ($editing)
+            <p class="mt-1 text-sm text-gray-500">Kosongkan untuk membuat barcode internal saat disimpan.</p>
+        @endunless
         <x-input-error for="barcode" class="mt-2" />
     </div>
 
@@ -25,6 +28,21 @@
         <x-label for="nama" value="Nama Barang" />
         <x-input id="nama" name="nama" type="text" class="mt-1 block w-full" :value="old('nama', $item->nama ?? '')" required />
         <x-input-error for="nama" class="mt-2" />
+    </div>
+
+    <div>
+        <x-label for="track_expiry" value="Pantau Kedaluwarsa per Batch" />
+        <select id="track_expiry" name="track_expiry" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+            <option value="0">Tidak</option>
+            <option value="1" @selected(old('track_expiry', $item->track_expiry ?? false))>Ya</option>
+        </select>
+        <x-input-error for="track_expiry" class="mt-2" />
+    </div>
+
+    <div>
+        <x-label for="shelf_life_days" value="Masa Simpan (Hari)" />
+        <x-input id="shelf_life_days" name="shelf_life_days" type="number" min="1" max="65535" class="mt-1 block w-full" :value="old('shelf_life_days', $item->shelf_life_days ?? '')" />
+        <x-input-error for="shelf_life_days" class="mt-2" />
     </div>
 
     <div>

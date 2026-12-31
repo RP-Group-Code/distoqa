@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Middleware\EnsureTwoFactorEnabled;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -44,6 +45,7 @@ class BranchIsolationTest extends TestCase
             '2026_06_15_090000_add_doc_no_to_stok_kartu_table.php',
             '2026_06_16_090000_create_pembelian_final_tables.php',
             '2026_06_16_164018_add_additional_columns_to_purchase_order_head_table.php',
+            '2026_07_06_151155_add_cabang_id_to_pembelian_head_table.php',
             '2026_11_08_000001_create_human_capital_tables.php',
             '2026_11_08_000002_add_kategori_to_jabatan_table.php',
             '2026_11_08_000003_add_cabang_id_to_pegawai_table.php',
@@ -83,6 +85,49 @@ class BranchIsolationTest extends TestCase
         $this->assertDatabaseHas('purchase_order_head', ['doc_no' => 'PO-LAMA', 'cabang_id' => $this->jakarta]);
         $this->assertDatabaseHas('pembelian_invoice_head', ['doc_no' => 'INV-LAMA', 'cabang_id' => $this->jakarta]);
         $this->assertDatabaseHas('transaksi_cabang', ['jenis' => 'pembelian_invoice_head', 'cabang_id' => $this->jakarta]);
+    }
+
+    public function test_late_purchase_branch_migration_preserves_the_branch_foreign_key(): void
+    {
+        $migration = require database_path('migrations/2026_07_06_151155_add_cabang_id_to_pembelian_head_table.php');
+        $migration->up();
+        $migration->down();
+
+        $this->assertTrue(Schema::hasColumn('pembelian_head', 'cabang_id'));
+        $keys = collect(Schema::getForeignKeys('pembelian_head'))->where('columns', ['cabang_id']);
+        $this->assertSame(['cabang'], $keys->pluck('foreign_table')->all());
+    }
+
+    public function test_item_barcodes_and_batch_expiry_are_scoped_to_the_item(): void
+    {
+        (require database_path('migrations/2026_12_31_000001_add_expiry_tracking_to_barang.php'))->up();
+        $this->actingAs($this->account('Power Admin', $this->palembang));
+        $this->get(route('items.create'))->assertOk()->assertSee('barcode internal')->assertSee('Masa Simpan');
+        $payload = ['sku' => 'A01', 'nama' => 'Susu', 'status' => 'active', 'track_expiry' => '1', 'shelf_life_days' => 90];
+        $this->post(route('items.store'), $payload + ['barcode' => ''])->assertSessionHasNoErrors();
+        $item = DB::table('barang')->where('sku', 'A01')->first();
+        $this->assertMatchesRegularExpression('/^BRG[0-9]{12}$/', $item->barcode);
+        $this->assertDatabaseHas('barang', [
+            'id' => $item->id, 'cabang_id' => $this->palembang, 'track_expiry' => 1, 'shelf_life_days' => 90,
+        ]);
+        $this->get(route('items.edit', $item->id))->assertOk()->assertSee($item->barcode)->assertSee('value="1" selected', false);
+        $this->put(route('items.update', $item->id), $payload)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('barang', ['id' => $item->id, 'barcode' => $item->barcode]);
+
+        DB::table('barang_batch')->insert([
+            ['barang_id' => $item->id, 'batch_no' => 'B1', 'expiry_date' => '2027-03-01'],
+            ['barang_id' => $item->id, 'batch_no' => 'B2', 'expiry_date' => '2027-04-01'],
+        ]);
+        $this->assertSame(0, DB::table('barang_batch')->insertOrIgnore([
+            'barang_id' => $item->id, 'batch_no' => 'B1', 'expiry_date' => '2027-05-01',
+        ]));
+        $this->assertSame(2, DB::table('barang_batch')->where('barang_id', $item->id)->count());
+
+        $manual = ['sku' => 'A02', 'barcode' => '0012345'] + $payload;
+        $this->post(route('items.store'), $manual)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('barang', ['sku' => 'A02', 'barcode' => '0012345']);
+        $this->post(route('items.store'), ['sku' => 'A03', 'shelf_life_days' => -1, 'track_expiry' => 2] + $manual)
+            ->assertSessionHasErrors(['barcode', 'shelf_life_days', 'track_expiry']);
     }
 
     public function test_power_admin_can_only_read_and_manage_master_and_users_in_own_branch(): void

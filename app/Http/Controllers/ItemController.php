@@ -96,6 +96,8 @@ class ItemController extends Controller
             'Kdbrg' => ['nullable', 'string', 'max:100'],
             'sku' => ['required', 'string', 'max:100', Rule::unique('barang', 'sku')->ignore($itemId)],
             'barcode' => ['nullable', 'string', 'max:100', Rule::unique('barang', 'barcode')->ignore($itemId)],
+            'track_expiry' => ['sometimes', 'boolean'],
+            'shelf_life_days' => ['nullable', 'integer', 'between:1,65535'],
             'nama' => ['required', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'supplier_id' => ['nullable', 'exists:supplier,id'],

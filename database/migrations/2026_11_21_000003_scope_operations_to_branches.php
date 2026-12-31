@@ -33,7 +33,9 @@ return new class extends Migration
     {
         foreach ($this->tables() as $name) {
             Schema::table($name, function (Blueprint $table) use ($name) {
-                if (! in_array($name, self::EXISTING_BRANCH, true)) {
+                if ($name === 'pembelian_head' && Schema::hasColumn($name, 'cabang_id')) {
+                    $table->foreign('cabang_id')->references('id')->on('cabang')->restrictOnDelete();
+                } elseif (! in_array($name, self::EXISTING_BRANCH, true)) {
                     $table->foreignId('cabang_id')->nullable()->constrained('cabang')->restrictOnDelete();
                 }
                 if (in_array($name, self::DOCUMENTS, true) && ! in_array($name, self::EXISTING_AUTHOR, true)) {
@@ -130,7 +132,9 @@ return new class extends Migration
                 if (in_array($name, self::DOCUMENTS, true) && ! in_array($name, self::EXISTING_AUTHOR, true)) {
                     $table->dropConstrainedForeignId('created_by');
                 }
-                if (! in_array($name, self::EXISTING_BRANCH, true)) {
+                if ($name === 'pembelian_head') {
+                    $table->dropForeign(['cabang_id']);
+                } elseif (! in_array($name, self::EXISTING_BRANCH, true)) {
                     $table->dropConstrainedForeignId('cabang_id');
                 }
             });
